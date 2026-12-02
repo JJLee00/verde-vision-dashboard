@@ -38,6 +38,9 @@ function parseStamp(raw: string | null | undefined): Date | null {
  *   cover_cleared   — "1" to remove the cover (optional)
  *   anchor_note_{origin,first,second}      — plate reference note (optional)
  *   anchor_note_{…}_at                     — when it was written, ISO-8601
+ *   headset_plan_at — which site plan the headset holds: the plan's
+ *                     blueprint_fetched_at as it was adopted, ISO-8601
+ *                     (optional; migration 025)
  *
  * Those last ones are RECORD fields, which both sides may edit, so they are
  * last-write-wins on the timestamp sent beside them. A sync carrying only
@@ -97,6 +100,7 @@ export async function POST(request: NextRequest) {
   }
   const coverPart = form.get("cover");
   const coverAtRaw = form.get("cover_at")?.toString() || null;
+  const headsetPlanRaw = form.get("headset_plan_at")?.toString() || null;
   const coverCleared = form.get("cover_cleared")?.toString() === "1";
   // A note the app did not send is absent; a note it sent EMPTY is a
   // deletion, so presence is what's tested here, never truthiness.
@@ -648,6 +652,27 @@ export async function POST(request: NextRequest) {
         } else {
           return NextResponse.json({ error: error.message }, { status: 500 });
         }
+      }
+    }
+  }
+
+  // Which site plan the headset holds (migration 025), so the project page
+  // can say the plan drawn at the desk is on the headset before anyone
+  // drives out. Its own write, after everything else: a database without
+  // the columns drops the report and the sync still succeeds — the page
+  // then says "Not confirmed", which is true.
+  if (headsetPlanRaw) {
+    const planAt = new Date(headsetPlanRaw);
+    if (!Number.isNaN(planAt.getTime())) {
+      const { error } = await supabase
+        .from("projects")
+        .update({
+          headset_plan_at: planAt.toISOString(),
+          headset_plan_seen_at: new Date().toISOString(),
+        })
+        .eq("id", project.id);
+      if (error && !/column .*headset_plan.* does not exist/i.test(error.message)) {
+        console.error("[vision-pro] headset_plan_at write failed:", error.message);
       }
     }
   }

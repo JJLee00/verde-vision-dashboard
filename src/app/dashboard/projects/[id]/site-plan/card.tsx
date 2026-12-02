@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LivingBlueprint } from "@/lib/viewer/LivingBlueprint";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
 import { boundaryOutline, mainHouse, outlineOf, polygonArea, SQ_FT_PER_SQ_M, type SitePlan } from "@/lib/site-plan/plan";
+import { headsetPlanState, type HeadsetPlanState } from "@/lib/site-plan/headset-plan";
 
 /**
  * The top of the project page: the design in 3D, whether the headset has
@@ -18,6 +19,8 @@ export function DesignCard({
   plan,
   placed,
   savedAt,
+  headsetPlanAt = null,
+  headsetPlanSeenAt = null,
   ready,
   traceable,
   disabled,
@@ -33,6 +36,9 @@ export function DesignCard({
   /** When the corner walk placed the plan, if it has been. */
   placed: string | null;
   savedAt: string | null;
+  /** Which plan the headset last reported holding, and when (migration 025). */
+  headsetPlanAt?: string | null;
+  headsetPlanSeenAt?: string | null;
   /** False until migration-020 has been run. */
   ready: boolean;
   /** Designed on the headset with no corner walk yet: the designer opens
@@ -57,13 +63,17 @@ export function DesignCard({
     lotArea > 0 && `Lot ${sqft(lotArea)}`,
     placed ? `Placed on site ${date(placed)}` : !aligned && savedAt ? `Saved ${date(savedAt)}` : null,
   ].filter((f): f is string => Boolean(f));
+  const onHeadset = plan ? headsetPlanState(savedAt, headsetPlanAt, headsetPlanSeenAt, Boolean(placed)) : null;
 
   return (
     <div className="overflow-hidden rounded-[14px] border border-edge bg-card shadow-[0_18px_40px_-24px_rgba(28,42,33,0.35)]">
       {design ? (
         <Link href={main} className="group relative block h-[380px] bg-[#ebe0cb]" aria-label={mainLabel}>
           <LivingBlueprint project={design} projectName={projectName} showPrices={false} embed />
-          <AlignedBadge aligned={aligned} />
+          <span className="absolute left-3.5 top-3 flex flex-col items-start gap-1.5">
+            <AlignedBadge aligned={aligned} className="" />
+            {onHeadset && <HeadsetPlanBadge state={onHeadset} />}
+          </span>
           <span className="absolute right-3.5 top-3 rounded-lg border border-rule-strong bg-card/80 px-3 py-1.5 text-[13px] font-semibold text-ink backdrop-blur transition group-hover:bg-card">
             {mainLabel} ⤢
           </span>
@@ -118,6 +128,47 @@ export function DesignCard({
         </div>
       )}
     </div>
+  );
+}
+
+/** Whether the plan drawn here is on the headset, so nobody drives out to a
+ *  yard without it. Gone once the corner walk has placed it. */
+function HeadsetPlanBadge({ state }: { state: HeadsetPlanState }) {
+  const good = state.kind === "on-headset";
+  const seen =
+    state.kind !== "unconfirmed" && state.seenAt
+      ? new Date(state.seenAt).toLocaleString("en-US", {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "America/Phoenix",
+        })
+      : null;
+  const when = seen ? ` (checked ${seen})` : "";
+  const label =
+    state.kind === "on-headset"
+      ? "Site plan on the headset"
+      : state.kind === "older-on-headset"
+        ? "Older plan on the headset"
+        : "Not confirmed on the headset yet";
+  const title =
+    state.kind === "on-headset"
+      ? `The headset has this version of the plan${when}, ready for the corner walk.`
+      : state.kind === "older-on-headset"
+        ? `The plan was saved again after the headset got it${when}. Open the project list on the headset with internet to bring this version down.`
+        : "The headset says which plan it holds whenever its project list is open with internet. Open it there before leaving for the site.";
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur ${
+        good ? "border-accent/40 bg-accent-soft/80 text-accent-dim" : "border-gold/50 bg-[#f6ecd6]/90 text-gold"
+      }`}
+      title={title}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${good ? "bg-accent" : "bg-gold"}`} />
+      {label}
+      {good && seen && <span className="font-normal opacity-80">· {seen}</span>}
+    </span>
   );
 }
 

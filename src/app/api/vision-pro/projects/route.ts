@@ -219,6 +219,20 @@ export async function GET(request: NextRequest) {
     .eq("client_id", account.id);
   for (const row of syncColumns ?? []) syncRows.set(row.id, row as SyncRow);
 
+  // Which site plan a headset last said it holds (migration 025). Its own
+  // query like the rest: without the column this is simply empty, every
+  // project reads "not reported", and the headset reports again — once per
+  // session, so an unmigrated database costs one small POST per project.
+  const headsetPlans = new Map<string, string>();
+  const { data: headsetPlanRows } = await supabase
+    .from("projects")
+    .select("id, headset_plan_at")
+    .eq("client_id", account.id)
+    .not("headset_plan_at", "is", null);
+  for (const row of (headsetPlanRows ?? []) as { id: string; headset_plan_at: string | null }[]) {
+    if (row.headset_plan_at) headsetPlans.set(row.id, new Date(row.headset_plan_at).toISOString());
+  }
+
   // One signing call for every project's photos rather than one per project.
   // Best effort: a project with no photos, or a database without
   // migration-010, simply contributes nothing. Outline tiles ride along in
@@ -339,6 +353,10 @@ export async function GET(request: NextRequest) {
       // Whether a design has ever been synced. A project created at a desk
       // has none, and the headset treats it as a yard still to be walked.
       has_design: Boolean(p.project_json_updated_at),
+      // Which plan the headset last reported holding (`blueprint.fetched_at`
+      // as it was then), millisecond ISO. A headset holding a different one
+      // reports again; null = never reported.
+      headset_plan_at: headsetPlans.get(p.id) ?? null,
       deleted: Boolean(p.deleted_at),
     })),
   });

@@ -82,6 +82,9 @@ type PageData = {
   // site once the corner walk has run.
   sitePlan: SitePlan | null;
   sitePlanSavedAt: string | null;
+  /** Which plan the headset last reported holding, and when (migration 025). */
+  headsetPlanAt: string | null;
+  headsetPlanSeenAt: string | null;
   sitePlanPlacedAt: string | null;
   sitePlanReady: boolean; // false until migration-020 has been run
   modeSeconds: Record<string, number> | null;
@@ -127,6 +130,8 @@ function buildFixtureData(desk: boolean): PageData {
     }),
     sitePlan,
     sitePlanSavedAt: "2026-07-12T16:00:00Z",
+    headsetPlanAt: desk ? null : "2026-07-12T16:00:00Z",
+    headsetPlanSeenAt: desk ? null : "2026-07-13T15:20:00Z",
     sitePlanPlacedAt: null,
     sitePlanReady: true,
     modeSeconds: { design: 5820, blueprint: 1560, clientView: 1320, night: 240 },
@@ -175,6 +180,7 @@ async function loadPageData(id: string): Promise<PageData | null> {
     customerRes,
     outlineRes,
     notesRes,
+    headsetPlanRes,
     priceRes,
     membership,
   ] = await Promise.all([
@@ -210,6 +216,12 @@ async function loadPageData(id: string): Promise<PageData | null> {
     // And again for migration-021: the plate notes live in their own column
     // now, two-way with the headset.
     supabase.from("projects").select("anchor_notes").eq("id", id).single(),
+    // And for migration-025: which plan the headset says it holds.
+    supabase
+      .from("projects")
+      .select("headset_plan_at, headset_plan_seen_at")
+      .eq("id", id)
+      .single(),
     supabase.from("plant_prices").select("plant_key, size, price"),
     getMembership(supabase, user.id),
   ]);
@@ -388,6 +400,12 @@ async function loadPageData(id: string): Promise<PageData | null> {
         ? (placedPlan(plan, projectJson) ?? plan)
         : plan,
     sitePlanSavedAt: outlineRow?.blueprint_fetched_at ?? null,
+    headsetPlanAt:
+      (headsetPlanRes.data as { headset_plan_at?: string | null } | null)
+        ?.headset_plan_at ?? null,
+    headsetPlanSeenAt:
+      (headsetPlanRes.data as { headset_plan_seen_at?: string | null } | null)
+        ?.headset_plan_seen_at ?? null,
     sitePlanPlacedAt: placed?.toISOString() ?? null,
     sitePlanReady: !outlineRes.error,
     modeSeconds:
@@ -557,6 +575,8 @@ export default async function ProjectPage({
             plan={data.sitePlan}
             placed={data.sitePlanPlacedAt}
             savedAt={data.sitePlanSavedAt}
+            headsetPlanAt={data.headsetPlanAt}
+            headsetPlanSeenAt={data.headsetPlanSeenAt}
             ready={data.sitePlanReady}
             traceable={data.traceable}
             disabled={disabled}
