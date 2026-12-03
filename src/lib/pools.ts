@@ -175,3 +175,31 @@ export function surfaceLabelSpot(vertices: LocalPoint[], cover: Pair[][]): Pair 
   }
   return best?.q ?? null;
 }
+
+/**
+ * A ring without repeats or points partway along a straight side. The
+ * headset samples a pool's wall every few inches, straight sides included,
+ * and the WebGL outline marks every joint, so those sides drew as a row of
+ * ticks. Curves keep every point: only a turn under a third of a degree
+ * (a millimetre's rounding on a straight run) is dropped.
+ */
+export function tidyRing(pts: [number, number][]): [number, number][] {
+  const near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
+  const out: [number, number][] = [];
+  for (const p of pts) if (!out.length || !near(out[out.length - 1], p)) out.push(p);
+  while (out.length > 1 && near(out[0], out[out.length - 1])) out.pop();
+  const n = out.length;
+  if (n <= 3) return out;
+  const kept = out.filter((p, i) => {
+    const a = out[(i - 1 + n) % n];
+    const b = out[(i + 1) % n];
+    const turn = Math.abs(
+      Math.atan2(
+        (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]),
+        (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])
+      )
+    );
+    return turn > (0.3 * Math.PI) / 180;
+  });
+  return kept.length >= 3 ? kept : out;
+}

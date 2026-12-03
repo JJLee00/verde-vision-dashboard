@@ -12,6 +12,7 @@ import { quatYaw } from "@/lib/blueprint/sheet";
 import { plantForKey, plantForModel, currentSize, type CatalogPlant, type CatalogSize } from "@/lib/design-edit";
 import { gridPrice } from "@/lib/price-book";
 import { STYLES, SURFACE_PRICE_SIZE, surfacePriceKey, surfaceStyle } from "@/lib/surfaces";
+import { surfaceSqFtLessPools, tidyRing } from "@/lib/pools";
 import type { HardscapeAreaJSON, LocalPoint, PlacedPlantJSON, ProjectFileJSON } from "@/lib/viewer/types";
 import { localToGeo, type WalkFit } from "./placed";
 import { outlineOf, polygonArea, SQ_FT_PER_SQ_M, type PlanPlant, type PlanSurface, type XZ } from "./plan";
@@ -64,8 +65,14 @@ export function plantPrice(p: Pick<PlanPlant, "key" | "size">, prices: Record<st
 
 /* ── Surfaces ────────────────────────────────────────────────────── */
 
-export function surfaceSqFtOf(s: Pick<PlanSurface, "shape" | "points" | "radius" | "smooth">): number {
-  return polygonArea(outlineOf(s)) * SQ_FT_PER_SQ_M;
+/** A surface's square feet — less any pool in it (`cover`, PlanPool.cover),
+ *  as the estimate and the headset price it. */
+export function surfaceSqFtOf(s: Pick<PlanSurface, "shape" | "points" | "radius" | "smooth">, cover: XZ[][] = []): number {
+  const outline = outlineOf(s);
+  const whole = polygonArea(outline) * SQ_FT_PER_SQ_M;
+  if (!cover.length) return whole;
+  const vertices = outline.map(([x, z]) => ({ id: "", positionX: x, positionY: 0, positionZ: z }));
+  return surfaceSqFtLessPools(vertices, cover) ?? whole;
 }
 
 /** A surface's material price per square foot on the org's grid. */
@@ -74,8 +81,8 @@ export function surfaceRate(style: string, prices: Record<string, number>): numb
   return s ? gridPrice(prices, surfacePriceKey(s), SURFACE_PRICE_SIZE) : 0;
 }
 
-export function surfacePrice(s: PlanSurface, prices: Record<string, number>): number {
-  return surfaceSqFtOf(s) * surfaceRate(s.style, prices);
+export function surfacePrice(s: PlanSurface, prices: Record<string, number>, cover: XZ[][] = []): number {
+  return surfaceSqFtOf(s, cover) * surfaceRate(s.style, prices);
 }
 
 /** A plan surface as a HardscapeArea in the plan's frame. The corner ids
@@ -89,8 +96,8 @@ export function areaOf(s: PlanSurface): HardscapeAreaJSON {
 }
 
 /** What a design comes to in materials: plants and surfaces at grid price. */
-export function designTotal(plants: PlanPlant[], surfaces: PlanSurface[], prices: Record<string, number>): number {
-  const sum = plants.reduce((t, p) => t + plantPrice(p, prices), 0) + surfaces.reduce((t, s) => t + surfacePrice(s, prices), 0);
+export function designTotal(plants: PlanPlant[], surfaces: PlanSurface[], prices: Record<string, number>, cover: XZ[][] = []): number {
+  const sum = plants.reduce((t, p) => t + plantPrice(p, prices), 0) + surfaces.reduce((t, s) => t + surfacePrice(s, prices, cover), 0);
   return Math.round(sum * 100) / 100;
 }
 
@@ -102,6 +109,21 @@ export function geoToLocal(fit: WalkFit, [gx, gz]: XZ): XZ {
   const s = Math.sin(fit.rotation);
   return [c * gx - s * gz + fit.tx, s * gx + c * gz + fit.tz];
 }
+
+/**
+ * A pool built in the headset, on the plan: drawn from the `sheet` it's
+ * uploaded with, never picked or edited here (pools are built in the yard).
+ * `cover` is the ground it takes — coping and hot tubs' stone — which the
+ * surfaces round it are priced and named without.
+ */
+export type PlanPool = {
+  id: string;
+  stone: XZ[];
+  water: XZ[];
+  ledges: XZ[][];
+  spas: { stone: XZ[]; water: XZ[] }[];
+  cover: XZ[][];
+};
 
 /**
  * A placed design, shown on the plan: every plant the catalog knows as a
@@ -130,7 +152,22 @@ export function designOnPlan(project: ProjectFileJSON, fit: WalkFit) {
       shape: "area",
       points: a.vertices.map((v) => localToGeo(fit, [v.positionX, v.positionZ])),
     }));
-  return { plants, surfaces, others };
+  const geo = (ring: number[][]) => tidyRing(ring.map(([x, z]) => localToGeo(fit, [x, z])));
+  const pools: PlanPool[] = (project.pools ?? []).flatMap((p) => {
+    const s = p.sheet;
+    if (!s || s.water.length < 3 || s.stone.length < 3) return [];
+    return [
+      {
+        id: p.id,
+        stone: geo(s.stone),
+        water: geo(s.water),
+        ledges: s.ledges.filter((l) => l.length >= 3).map(geo),
+        spas: s.spas.map((sp) => ({ stone: geo(sp.stone), water: geo(sp.water) })),
+        cover: (p.cover ?? []).filter((r) => r.length >= 3).map(geo),
+      },
+    ];
+  });
+  return { plants, surfaces, others, pools };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

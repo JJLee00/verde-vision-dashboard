@@ -76,6 +76,10 @@ const INK = "#1c2a21";
 const GOLD = "#a87b2f";
 const WATER_FILL = "rgba(122,163,178,0.55)";
 const WATER_LINE = "#5e93a8";
+// A built pool's coping and treads (gl/yard.ts draws them the same).
+const COPING = "#f3ede0";
+const TREAD_FILL = "rgba(255,255,255,0.4)";
+const waterInk = (a: number) => `rgba(44,92,116,${a})`;
 const CLAY = "#b0552f";
 
 // A succulent's leaves are opaque and they overlap. Everything else in this
@@ -675,6 +679,12 @@ export function LivingBlueprint({
       boundary: scene.boundary,
       features: scene.features.map((f) => ({ kind: f.kind, pts: f.pts })),
       hardscape: scene.hardscape.map((h) => ({ style: h.style, pts: h.pts })),
+      pools: scene.pools.map((p) => ({
+        stone: p.stone,
+        water: p.water,
+        ledges: p.ledges,
+        spas: p.spas.map((sp) => ({ stone: sp.stone, water: sp.water })),
+      })),
       removals: scene.removals,
     };
 
@@ -6118,19 +6128,53 @@ export function LivingBlueprint({
           ctx!.lineWidth = 1;
           ctx!.stroke();
         }
-        if (t > 0.5) {
-          const [lx, lz] = centroid(hs.pts);
-          const s = P(lx, 0.02, lz);
-          ctx!.font = "500 10px ui-monospace, Menlo, monospace";
-          ctx!.textAlign = "center";
-          ctx!.fillStyle = ink(0.55 * t);
-          ctx!.fillText(
-            `${hs.label.toUpperCase()} · ${Math.round(hs.sqFt)} SF`,
-            s[0],
-            s[1]
-          );
-          ctx!.textAlign = "left";
+      }
+
+      /* pools built in the headset, over the paving they're cut out of */
+      for (const pool of glDrew ? [] : scene.pools) {
+        const shape = (pts: [number, number][], fill: string, line: string, width: number) => {
+          pathPoly(pts);
+          ctx!.fillStyle = fill;
+          ctx!.fill();
+          ctx!.strokeStyle = line;
+          ctx!.lineWidth = width;
+          ctx!.stroke();
+        };
+        shape(pool.stone, COPING, verde(0.4), 1);
+        pathPoly(pool.water);
+        ctx!.fillStyle = WATER_FILL;
+        ctx!.fill();
+        for (const ledge of pool.ledges) shape(ledge, TREAD_FILL, WATER_LINE, 0.8);
+        pathPoly(pool.water);
+        ctx!.strokeStyle = WATER_LINE;
+        ctx!.lineWidth = 1.4;
+        ctx!.stroke();
+        for (const spa of pool.spas) {
+          shape(spa.stone, COPING, verde(0.4), 1);
+          shape(spa.water, WATER_FILL, WATER_LINE, 1.2);
         }
+      }
+
+      /* surface and pool names, over the pools */
+      if (t > 0.5) {
+        ctx!.font = "500 10px ui-monospace, Menlo, monospace";
+        ctx!.textAlign = "center";
+        for (const hs of scene.hardscape) {
+          const [lx, lz] = hs.labelAt ?? centroid(hs.pts);
+          const s = P(lx, 0.02, lz);
+          ctx!.fillStyle = ink(0.55 * t);
+          ctx!.fillText(`${hs.label.toUpperCase()} · ${Math.round(hs.sqFt)} SF`, s[0], s[1]);
+        }
+        for (const pool of scene.pools) {
+          const s = P(pool.middle[0], 0.02, pool.middle[1]);
+          ctx!.fillStyle = waterInk(0.8 * t);
+          ctx!.fillText(pool.label, s[0], s[1]);
+          for (const spa of pool.spas) {
+            const m = P(spa.middle[0], 0.02, spa.middle[1]);
+            ctx!.fillText("SPA", m[0], m[1]);
+          }
+        }
+        ctx!.textAlign = "left";
       }
 
       /* flat features (everything except extruded structures) */

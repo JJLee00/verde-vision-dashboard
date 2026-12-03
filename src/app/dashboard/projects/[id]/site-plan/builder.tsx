@@ -392,6 +392,8 @@ export function SitePlanBuilder({
   const [base, setBase] = useState<ProjectFileJSON | null>(walked?.project ?? null);
   const fit = walked?.fit ?? null;
   const others = useMemo(() => (base && fit ? designOnPlan(base, fit).others : []), [base, fit]);
+  const pools = useMemo(() => (base && fit ? designOnPlan(base, fit).pools : []), [base, fit]);
+  const poolCover = useMemo(() => pools.flatMap((p) => p.cover), [pools]);
   // The published design read back through the plan, so "unchanged" means
   // what the Design tab would publish, not a rounding of it.
   const baseline = useMemo(() => {
@@ -1313,6 +1315,7 @@ export function SitePlanBuilder({
             layer={layer}
             placing={placing}
             others={otherPlants}
+            pools={pools}
             chrome={layer === "design" ? "design" : "full"}
           />
           {project3d && (
@@ -1474,6 +1477,7 @@ export function SitePlanBuilder({
                   onSelect={setSelected}
                   say={say}
                   prices={prices}
+                  poolCover={poolCover}
                 />
               )}
               <Schedule
@@ -1481,6 +1485,7 @@ export function SitePlanBuilder({
                 surfaces={doc.surfaces}
                 others={others.length}
                 prices={prices}
+                poolCover={poolCover}
                 selected={selected}
                 onSelect={(id) => {
                   setSelected(id);
@@ -1498,6 +1503,7 @@ export function SitePlanBuilder({
                 onSelect={setSelected}
                 say={say}
                 prices={prices}
+                poolCover={poolCover}
               />
               <div className="px-4 pb-2 pt-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">On this plan</p>
@@ -1619,6 +1625,7 @@ function Selection({
   onSelect,
   say,
   prices,
+  poolCover = [],
 }: {
   doc: Doc;
   selected: string | null;
@@ -1627,6 +1634,8 @@ function Selection({
   onSelect: (id: string | null) => void;
   say: (text: string) => void;
   prices: Record<string, number>;
+  /** The ground pools built in the headset take: a surface is priced less it. */
+  poolCover?: XZ[][];
 }) {
   if (!selected) return null;
   const shape = shapeOf(doc, selected);
@@ -1702,7 +1711,7 @@ function Selection({
             <dd>
               {surfaceRate(sf.style, prices) > 0 ? (
                 <>
-                  {money(Math.round(surfacePrice(sf, prices)))}
+                  {money(Math.round(surfacePrice(sf, prices, poolCover)))}
                   <span className="text-xs text-muted"> at {money(surfaceRate(sf.style, prices))}/ft²</span>
                 </>
               ) : (

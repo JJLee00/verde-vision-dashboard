@@ -1,7 +1,8 @@
 // The yard as the WebGL layer draws it, in the canvas's order (see
 // `render` in LivingBlueprint): the ground and its grid, paving with its
-// hatch or dots, the pool and its rings, flat features, the boundary,
-// removal marks, and the house standing up out of it all.
+// hatch or dots, pools built in the headset, the pool and its rings, flat
+// features, the boundary, removal marks, and the house standing up out of
+// it all.
 //
 // The shapes are laid out once. Their outlines are laid out each frame:
 // a dashed line's dashes run on round the shape as the canvas's do, so
@@ -17,6 +18,13 @@ export type GLYard = {
   boundary: [number, number][];
   features: { kind: string; pts: [number, number][] }[];
   hardscape: { style: string; pts: [number, number][] }[];
+  /** Pools built in the headset: coping, water, treads, hot tubs. */
+  pools: {
+    stone: [number, number][];
+    water: [number, number][];
+    ledges: [number, number][][];
+    spas: { stone: [number, number][]; water: [number, number][] }[];
+  }[];
   removals: { x: number; z: number; r: number }[];
 };
 
@@ -26,6 +34,9 @@ const GRID = rgba("rgba(46,93,67,0.09)");
 const PAVING = rgba("#e8ddc2");
 export const WATER_FILL = rgba("rgba(122,163,178,0.55)");
 export const WATER_LINE = rgba("#5e93a8");
+/** A built pool's coping, and the shallower water over a step or bench. */
+export const COPING = rgba("#f3ede0");
+export const TREAD_FILL = rgba("rgba(255,255,255,0.4)");
 const CLAY = rgba("#b0552f");
 const WALL = rgba("#ddd0b2");
 const ROOF = rgba("#e6dbc0");
@@ -114,6 +125,31 @@ export function buildYard(y: GLYard): YardShapes {
       else parts.push({ k: "pattern", first, count, pts: hs.pts, dots: false, spacing: 8, col: verde(0.13) });
     }
     parts.push({ k: "line", pts: hs.pts, y: 0, closed: true, width: 1, col: verde(0.4), depth: false });
+  }
+
+  // Pools built in the headset, over the paving they're cut out of: the
+  // coping, the water, each tread, and hot tubs with their own stone.
+  const fill = (pts: [number, number][], col: Rgba) => {
+    const [first, count] = flat(pts, col);
+    parts.push({ k: "fill", first, count, depth: false });
+  };
+  const outline = (pts: [number, number][], col: Rgba, width: number) =>
+    parts.push({ k: "line", pts, y: 0, closed: true, width, col, depth: false });
+  for (const pool of y.pools) {
+    fill(pool.stone, COPING);
+    outline(pool.stone, verde(0.4), 1);
+    fill(pool.water, WATER_FILL);
+    for (const ledge of pool.ledges) {
+      fill(ledge, TREAD_FILL);
+      outline(ledge, WATER_LINE, 0.8);
+    }
+    outline(pool.water, WATER_LINE, 1.4);
+    for (const spa of pool.spas) {
+      fill(spa.stone, COPING);
+      outline(spa.stone, verde(0.4), 1);
+      fill(spa.water, WATER_FILL);
+      outline(spa.water, WATER_LINE, 1.2);
+    }
   }
 
   for (const f of y.features) {

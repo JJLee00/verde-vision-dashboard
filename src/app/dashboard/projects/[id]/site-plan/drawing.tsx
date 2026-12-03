@@ -8,7 +8,8 @@
 // at any zoom, the way a hatch does on paper.
 
 import { cssColor, featureStyle, type FeatureFill } from "@/lib/blueprint/feature-style";
-import { edgeCurves, withCurves, type FeatureType, type PlanFeature, type PlanSurface } from "@/lib/site-plan/plan";
+import { edgeCurves, withCurves, type FeatureType, type PlanFeature, type PlanSurface, type XZ } from "@/lib/site-plan/plan";
+import type { PlanPool } from "@/lib/site-plan/design";
 import { surfaceStyle } from "@/lib/surfaces";
 
 export type Pt = [number, number];
@@ -299,12 +300,15 @@ function AreaLabel({
   text,
   color,
   locked,
+  at,
 }: {
   pts: Pt[];
   radius: number;
   text: string;
   color: string;
   locked: boolean;
+  /** Where it goes, when not the middle (a pool stands there). */
+  at?: Pt;
 }) {
   let cx: number;
   let cy: number;
@@ -322,6 +326,7 @@ function AreaLabel({
   }
   // Only where there's room for it.
   if (w < text.length * 6 + 12 || h < 18) return null;
+  if (at) [cx, cy] = at;
   return <Chip x={cx} y={cy} text={text} color={color} locked={locked} />;
 }
 
@@ -511,6 +516,7 @@ export function SurfaceArt({
   wash,
   sqft,
   label = true,
+  labelAt,
   dim = false,
   locked = false,
 }: {
@@ -523,6 +529,8 @@ export function SurfaceArt({
   /** The area, for the label. */
   sqft?: number;
   label?: boolean;
+  /** Where the label goes when a pool stands at the middle. */
+  labelAt?: Pt;
   dim?: boolean;
   locked?: boolean;
 }) {
@@ -544,8 +552,41 @@ export function SurfaceArt({
           text={sqft != null ? `${name} · ${Math.round(sqft).toLocaleString("en-US")} sq ft` : name}
           color={ink.label}
           locked={locked}
+          at={labelAt}
         />
       )}
+    </g>
+  );
+}
+
+/* ── Pools ───────────────────────────────────────────────────────── */
+
+// A pool built in the headset, as the blueprint draws it: the coping, the
+// water, each step or bench tread, hot tubs in their own stone. Pools are
+// built in the yard, so here it is only drawn — never picked or edited.
+
+const POOL_COPING = "#f3ede0";
+const POOL_WATER = "rgba(122,163,178,0.55)";
+const POOL_LINE = "#5e93a8";
+const POOL_TREAD = "rgba(255,255,255,0.45)";
+
+export function PoolArt({ pool, S, dim = false }: { pool: Omit<PlanPool, "id" | "cover">; S: (p: XZ) => Pt; dim?: boolean }) {
+  const d = (ring: XZ[]) => pathOf(ring.map(S), true);
+  const stone = grey(0.45);
+  return (
+    <g opacity={dim ? 0.45 : 1} pointerEvents="none">
+      <path d={d(pool.stone)} fill={POOL_COPING} stroke={stone} strokeWidth={K * 0.6} strokeLinejoin="round" />
+      <path d={d(pool.water)} fill={POOL_WATER} />
+      {pool.ledges.map((l, i) => (
+        <path key={i} d={d(l)} fill={POOL_TREAD} stroke={POOL_LINE} strokeWidth={K * 0.5} />
+      ))}
+      <path d={d(pool.water)} fill="none" stroke={POOL_LINE} strokeWidth={K * 0.9} strokeLinejoin="round" />
+      {pool.spas.map((sp, i) => (
+        <g key={i}>
+          <path d={d(sp.stone)} fill={POOL_COPING} stroke={stone} strokeWidth={K * 0.6} />
+          <path d={d(sp.water)} fill={POOL_WATER} stroke={POOL_LINE} strokeWidth={K * 0.8} />
+        </g>
+      ))}
     </g>
   );
 }

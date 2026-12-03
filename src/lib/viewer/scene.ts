@@ -6,6 +6,7 @@ import { unitPrice } from "@/lib/design-edit";
 import type { PlacedPlantJSON, ProjectFileJSON } from "./types";
 import { METERS_TO_FEET } from "./types";
 import { speciesMeta, type SpeciesMeta } from "./catalog";
+import { poolCover, surfaceLabelSpot, surfaceSqFtLessPools, tidyRing } from "@/lib/pools";
 
 export const YOUNG_FACTOR = 0.45;
 
@@ -25,11 +26,29 @@ export type Instance = {
 
 export type Poly = { pts: [number, number][]; label: string; kind: string };
 
+/** A pool built in the headset, as its blueprint draws it (the `sheet` it's
+ *  uploaded with), in the scene's feet. Read-only: the dashboard shows it,
+ *  flat on the ground, and has no pool geometry of its own. */
+export type ScenePool = {
+  /** The coping's outer edge. */
+  stone: [number, number][];
+  water: [number, number][];
+  /** Each step, bench or baja tread. */
+  ledges: [number, number][][];
+  spas: { stone: [number, number][]; water: [number, number][]; middle: [number, number] }[];
+  middle: [number, number];
+  /** "POOL · 3' 6"–6' DEEP" */
+  label: string;
+};
+
 export type Scene = {
   instances: Instance[];
   boundary: [number, number][];
   features: Poly[];
-  hardscape: (Poly & { sqFt: number; style: string })[];
+  /** sqFt is less any pool in it, as it's priced; labelAt, when set, is
+   *  where its name goes clear of a pool standing at its middle. */
+  hardscape: (Poly & { sqFt: number; style: string; labelAt?: [number, number] })[];
+  pools: ScenePool[];
   removals: { x: number; z: number; r: number }[];
   center: [number, number];
   radius: number; // content radius in feet
@@ -104,6 +123,7 @@ export function buildScene(project: ProjectFileJSON): Scene {
       kind: f.featureType,
     }));
 
+  const cover = poolCover(project.pools);
   const hardscape = (project.hardscapeAreas ?? [])
     .filter((h) => h.vertices.length >= 3)
     .map((h) => {
@@ -117,8 +137,37 @@ export function buildScene(project: ProjectFileJSON): Scene {
       const label = h.style
         .replace(/([A-Z])/g, " $1")
         .replace(/^./, (c) => c.toUpperCase());
-      return { pts, label, kind: h.style, style: h.style, sqFt: Math.abs(sum) / 2 };
+      const spot = surfaceLabelSpot(h.vertices, cover);
+      return {
+        pts,
+        label,
+        kind: h.style,
+        style: h.style,
+        sqFt: surfaceSqFtLessPools(h.vertices, cover) ?? Math.abs(sum) / 2,
+        ...(spot ? { labelAt: toPlan(spot[0], spot[1]) } : {}),
+      };
     });
+
+  // Pools, from the drawing the headset uploads with each.
+  const ring = (pts: number[][]) => tidyRing(pts.map(([x, z]) => toPlan(x, z)));
+  const pools: ScenePool[] = (project.pools ?? []).flatMap((p) => {
+    const sheet = p.sheet;
+    if (!sheet || sheet.water.length < 3 || sheet.stone.length < 3) return [];
+    return [
+      {
+        stone: ring(sheet.stone),
+        water: ring(sheet.water),
+        ledges: sheet.ledges.filter((l) => l.length >= 3).map(ring),
+        spas: sheet.spas.map((sp) => ({
+          stone: ring(sp.stone),
+          water: ring(sp.water),
+          middle: toPlan(sp.middle[0], sp.middle[1]),
+        })),
+        middle: toPlan(sheet.middle[0], sheet.middle[1]),
+        label: sheet.label,
+      },
+    ];
+  });
 
   const removals = (project.removalMarkers ?? []).map((r) => {
     const [x, z] = toPlan(r.positionX, r.positionZ);
@@ -132,7 +181,7 @@ export function buildScene(project: ProjectFileJSON): Scene {
     xs.push(x);
     zs.push(z);
   }
-  for (const f of [...features, ...hardscape])
+  for (const f of [...features, ...hardscape, ...pools.map((p) => ({ pts: p.stone }))])
     for (const [x, z] of f.pts) {
       xs.push(x);
       zs.push(z);
@@ -159,7 +208,7 @@ export function buildScene(project: ProjectFileJSON): Scene {
     20
   );
 
-  return { instances, boundary, features, hardscape, removals, center, radius, phi };
+  return { instances, boundary, features, hardscape, pools, removals, center, radius, phi };
 }
 
 export type RailRow = {

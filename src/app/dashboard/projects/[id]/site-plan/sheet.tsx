@@ -27,7 +27,8 @@ import {
   type UnderlayKind,
   type XZ,
 } from "@/lib/site-plan/plan";
-import { catalogOf, newId, surfaceSqFtOf } from "@/lib/site-plan/design";
+import { catalogOf, newId, surfaceSqFtOf, type PlanPool } from "@/lib/site-plan/design";
+import { surfaceLabelSpot, surfaceSqFtLessPools } from "@/lib/pools";
 import { plantForKey } from "@/lib/design-edit";
 import {
   BoundaryArt,
@@ -37,6 +38,7 @@ import {
   pathOf,
   PlanPatterns,
   SHEET_PAPER,
+  PoolArt,
   SurfaceArt,
   SurfacePatterns,
   type Pt,
@@ -373,6 +375,8 @@ const MIN_FRAME_M = 10;
 
 type Draft = { tool: Tool; target: DrawTarget; points: XZ[] };
 
+const NO_POOLS: PlanPool[] = [];
+
 export function Sheet({
   handle,
   doc,
@@ -401,6 +405,7 @@ export function Sheet({
   layer,
   placing,
   others = [],
+  pools = NO_POOLS,
   chrome = "full",
   group = [],
   onToggle,
@@ -452,6 +457,8 @@ export function Sheet({
   /** Plants already in the yard the catalog can't name: drawn, never
    *  picked. */
   others?: SheetPlant[];
+  /** Pools built in the headset: drawn over the surfaces, never picked. */
+  pools?: PlanPool[];
   /** "design": the inventory bar sits along the bottom and carries undo,
    *  so the sheet leaves both to it. */
   chrome?: "full" | "design";
@@ -524,6 +531,20 @@ export function Sheet({
 
   const tool: Tool = editable ? toolProp : toolProp === "measure" ? "measure" : "select";
   const shown = live ?? doc;
+  // Each surface a pool stands in: its square feet less the pool, and where
+  // its name goes clear of it (the PDF's rules, lib/pools.ts).
+  const poolRound = useMemo(() => {
+    const cover = pools.flatMap((p) => p.cover);
+    const out = new Map<string, { sqft?: number; at?: XZ }>();
+    if (!cover.length) return out;
+    for (const x of shown.surfaces) {
+      const verts = outlineOf(x).map(([px, pz]) => ({ id: "", positionX: px, positionY: 0, positionZ: pz }));
+      const sqft = surfaceSqFtLessPools(verts, cover);
+      if (sqft == null) continue;
+      out.set(x.id, { sqft, at: surfaceLabelSpot(verts, cover) ?? undefined });
+    }
+    return out;
+  }, [pools, shown.surfaces]);
   const shownPlants = useMemo(
     () => shown.plants.map(sheetPlant).filter((p): p is SheetPlant => p != null),
     [shown.plants]
@@ -1806,20 +1827,30 @@ export function Sheet({
           ))}
         </g>
 
-        {/* The design's new surfaces, over the yard as it is. */}
-        {shown.surfaces.map((x) => (
-          <SurfaceArt
-            key={x.id}
-            surface={x}
-            pts={x.points.map(S)}
-            radius={(x.radius ?? 0) * view.ppm}
-            smooth={x.smooth}
-            halo={photo}
-            wash={wash}
-            sqft={surfaceSqFtOf(x)}
-            dim={layer === "site"}
-            locked={x.locked}
-          />
+        {/* The design's new surfaces, over the yard as it is — each named
+            and measured less any pool in it, as it's priced. */}
+        {shown.surfaces.map((x) => {
+          const round = poolRound.get(x.id);
+          return (
+            <SurfaceArt
+              key={x.id}
+              surface={x}
+              pts={x.points.map(S)}
+              radius={(x.radius ?? 0) * view.ppm}
+              smooth={x.smooth}
+              halo={photo}
+              wash={wash}
+              sqft={round?.sqft ?? surfaceSqFtOf(x)}
+              labelAt={round?.at ? S(round.at) : undefined}
+              dim={layer === "site"}
+              locked={x.locked}
+            />
+          );
+        })}
+
+        {/* Pools built in the headset, over the surfaces they're cut out of. */}
+        {pools.map((p) => (
+          <PoolArt key={p.id} pool={p} S={S} dim={layer === "site"} />
         ))}
       </svg>
 

@@ -12,7 +12,7 @@ import {
   surfaceSqFtOf,
   designTotal,
 } from "@/lib/site-plan/design";
-import type { PlanPlant, PlanSurface } from "@/lib/site-plan/plan";
+import type { PlanPlant, PlanSurface, XZ } from "@/lib/site-plan/plan";
 import { useState } from "react";
 import { SurfaceSwatch } from "./drawing";
 import { BackIcon, CheckIcon, CopyIcon, SizeIcon, SwapIcon, TrashIcon, TurnIcon } from "./icons";
@@ -264,9 +264,12 @@ export function Schedule({
   prices,
   selected,
   onSelect,
+  poolCover = [],
 }: {
   plants: PlanPlant[];
   surfaces: PlanSurface[];
+  /** The ground pools built in the headset take: surfaces are priced less it. */
+  poolCover?: XZ[][];
   /** Items placed on the headset the catalog can't name. */
   others: number;
   prices: Record<string, number>;
@@ -274,7 +277,7 @@ export function Schedule({
   onSelect: (id: string) => void;
 }) {
   const rows = scheduleOf(plants);
-  const total = designTotal(plants, surfaces, prices);
+  const total = designTotal(plants, surfaces, prices, poolCover);
   const unpriced =
     rows.some((r) => plantPrice(r, prices) === 0) || surfaces.some((s) => surfaceRate(s.style, prices) === 0);
 
@@ -318,7 +321,7 @@ export function Schedule({
             );
           })}
           {surfaces.map((s) => {
-            const price = surfacePrice(s, prices);
+            const price = surfacePrice(s, prices, poolCover);
             return (
               <li key={s.id}>
                 <button
@@ -331,7 +334,7 @@ export function Schedule({
                   <SurfaceSwatch style={s.style} size={20} />
                   <span className="min-w-0 flex-1 truncate">{s.style}</span>
                   <span className="shrink-0 text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {Math.round(surfaceSqFtOf(s)).toLocaleString()} ft²
+                    {Math.round(surfaceSqFtOf(s, poolCover)).toLocaleString()} ft²
                   </span>
                   <span className="w-16 shrink-0 text-right text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
                     {price > 0 ? money(Math.round(price)) : "—"}
