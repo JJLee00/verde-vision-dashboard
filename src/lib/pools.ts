@@ -119,3 +119,59 @@ export function surfaceSqFtLessPools(vertices: LocalPoint[], cover: Pair[][]): n
   }
   return Math.min(Math.max(metres, 0), whole) * SQ_FT_PER_SQ_M;
 }
+
+function contains(ring: Pair[], [qx, qz]: Pair): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[j];
+    if (az > qz !== bz > qz && qx < ((bx - ax) * (qz - az)) / (bz - az) + ax) hit = !hit;
+  }
+  return hit;
+}
+
+function room([qx, qz]: Pair, ring: Pair[]): number {
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    const dx = bx - ax, dz = bz - az;
+    const l = dx * dx + dz * dz;
+    const t = l > 1e-12 ? Math.min(Math.max(((qx - ax) * dx + (qz - az) * dz) / l, 0), 1) : 0;
+    best = Math.min(best, Math.hypot(qx - (ax + dx * t), qz - (az + dz * t)));
+  }
+  return best;
+}
+
+/**
+ * Where a surface's name goes on the sheet, in local plan: null keeps its
+ * middle; when a pool stands there (a patio round a pool has its middle in
+ * the water), the open spot of it furthest from any edge, the pool's
+ * included. BlueprintExporter.surfaceLabelSpot in the app, step for step.
+ */
+export function surfaceLabelSpot(vertices: LocalPoint[], cover: Pair[][]): Pair | null {
+  if (vertices.length < 3 || cover.length === 0) return null;
+  const outline: Pair[] = vertices.map((v) => [v.positionX, v.positionZ]);
+  const middle: Pair = [
+    outline.reduce((s, p) => s + p[0], 0) / outline.length,
+    outline.reduce((s, p) => s + p[1], 0) / outline.length,
+  ];
+  if (!cover.some((ring) => contains(ring, middle))) return null;
+  const xs = outline.map((p) => p[0]), zs = outline.map((p) => p[1]);
+  const [lowX, lowZ] = [Math.min(...xs), Math.min(...zs)];
+  const [highX, highZ] = [Math.max(...xs), Math.max(...zs)];
+  const n = 32;
+  let best: { q: Pair; room: number } | null = null;
+  const far = (q: Pair) => Math.hypot(q[0] - middle[0], q[1] - middle[1]);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const q: Pair = [lowX + ((highX - lowX) * (i + 0.5)) / n, lowZ + ((highZ - lowZ) * (j + 0.5)) / n];
+      if (!contains(outline, q) || cover.some((ring) => contains(ring, q))) continue;
+      const r = Math.min(...[outline, ...cover].map((ring) => room(q, ring)));
+      if (!best || r > best.room + 0.05 || (Math.abs(r - best.room) <= 0.05 && far(q) < far(best.q))) {
+        best = { q, room: r };
+      }
+    }
+  }
+  return best?.q ?? null;
+}

@@ -20,9 +20,10 @@ import {
 } from "@/lib/blueprint/sheet";
 import { featureStyle, type RGB01 } from "@/lib/blueprint/feature-style";
 import { surfaceSqFt, surfaceStyle } from "@/lib/surfaces";
+import { poolCover, surfaceLabelSpot, surfaceSqFtLessPools } from "@/lib/pools";
 import { speciesMeta } from "@/lib/viewer/catalog";
 import { drawPlanSymbol, edgeRadius, symbolFor, type PlanSymbol } from "@/lib/viewer/symbols";
-import type { LocalPoint, ProjectFileJSON } from "@/lib/viewer/types";
+import type { LocalPoint, PoolAreaJSON, ProjectFileJSON } from "@/lib/viewer/types";
 import { METERS_TO_FEET } from "@/lib/viewer/types";
 
 // The blueprint sheet, drawn by the dashboard from the saved design.
@@ -336,8 +337,22 @@ const bounds = (pts: [number, number][]): Rect => {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 };
 
-/** A traced area: hatch clipped to its outline, the outline, a label. */
-function drawArea(doc: Doc, layout: SheetLayout, verts: LocalPoint[], hatch: Hatch, width: number, label: string) {
+/**
+ * A traced area: hatch clipped to its outline, the outline, a label — at its
+ * middle unless `labelAt` (local plan) says otherwise. With `later`, the
+ * label waits there to be drawn over whatever comes next (a surface's name
+ * goes on after the pools that sit in it).
+ */
+function drawArea(
+  doc: Doc,
+  layout: SheetLayout,
+  verts: LocalPoint[],
+  hatch: Hatch,
+  width: number,
+  label: string,
+  labelAt: [number, number] | null = null,
+  later: (() => void)[] | null = null,
+) {
   const rot = verts.map((v) => layout.rotate(v.positionX, v.positionZ));
   const pts = rot.map(([x, z]) => layout.toPDF(x, z));
   doc.save();
@@ -351,8 +366,78 @@ function drawArea(doc: Doc, layout: SheetLayout, verts: LocalPoint[], hatch: Hat
   doc.restore();
   const cx = rot.reduce((s, p) => s + p[0], 0) / rot.length;
   const cz = rot.reduce((s, p) => s + p[1], 0) / rot.length;
-  const [px, py] = layout.toPDF(cx, cz);
-  chipLabel(doc, label, px, py, F.featureLabel, hatch.label);
+  let [px, py] = layout.toPDF(cx, cz);
+  if (labelAt) [px, py] = layout.toPDF(...layout.rotate(labelAt[0], labelAt[1]));
+  const name = () => chipLabel(doc, label, px, py, F.featureLabel, hatch.label);
+  if (later) later.push(name);
+  else name();
+}
+
+/**
+ * Pools built in the headset, as it drew them (BlueprintPools.swift):
+ * coping over the patio it's cut out of, the water, each tread, hot tubs,
+ * and the pool's name with its depth. The shapes come with the pool
+ * (`sheet`) — the dashboard has no pool geometry of its own.
+ */
+function drawPools(doc: Doc, layout: SheetLayout, pools: PoolAreaJSON[]) {
+  const water = featureHatch("Pool");
+  const stoneInk = gray(0.45);
+  const page = (q: number[]) => layout.toPDF(...layout.rotate(q[0], q[1]));
+  const fill = (pts: [number, number][]) => {
+    doc.save();
+    polygon(doc, pts);
+    doc.fillColor(gray(1)).fill();
+    doc.restore();
+  };
+  const stroke = (pts: [number, number][], color: RGB, width: number) => {
+    doc.save();
+    polygon(doc, pts);
+    doc.lineWidth(width).lineJoin("round").strokeColor(color).stroke();
+    doc.restore();
+  };
+  const waves = (pts: [number, number][]) => {
+    doc.save();
+    polygon(doc, pts);
+    doc.clip();
+    water.draw(doc, bounds(pts));
+    doc.restore();
+  };
+
+  for (const pool of pools) {
+    const sheet = pool.sheet;
+    if (!sheet || sheet.water.length < 3) continue;
+    const stone = sheet.stone.map(page);
+    fill(stone);
+    stroke(stone, stoneInk, 0.6);
+
+    const inside = sheet.water.map(page);
+    fill(inside);
+    waves(inside);
+    // Steps and benches, each tread its own line, inside the wall.
+    doc.save();
+    polygon(doc, inside);
+    doc.clip();
+    for (const ledge of sheet.ledges) {
+      const top = ledge.map(page);
+      fill(top);
+      stroke(top, water.stroke, 0.6);
+    }
+    doc.restore();
+    stroke(inside, water.stroke, 1.2);
+
+    for (const spa of sheet.spas) {
+      const ring = spa.stone.map(page);
+      fill(ring);
+      stroke(ring, stoneInk, 0.6);
+      const tub = spa.water.map(page);
+      fill(tub);
+      waves(tub);
+      stroke(tub, water.stroke, 1);
+    }
+
+    chipLabel(doc, sheet.label, ...page(sheet.middle), F.featureLabel, water.label);
+    for (const spa of sheet.spas) chipLabel(doc, "SPA", ...page(spa.middle), F.plantCode, water.label);
+  }
 }
 
 const RUN_INK = gray(0.1);
@@ -465,8 +550,13 @@ export async function renderBlueprintPDF(project: ProjectFileJSON, meta: Bluepri
     doc.restore();
   }
 
-  // Surfaces, under the features.
+  // Surfaces, under the features — each priced, and named, less any pool
+  // in it. Their names wait for the pools, which are drawn over them.
   const areas = project.hardscapeAreas ?? [];
+  const cover = poolCover(project.pools);
+  const pricedSqFt = (area: (typeof areas)[number]) =>
+    surfaceSqFtLessPools(area.vertices ?? [], cover) ?? surfaceSqFt(area);
+  const surfaceNames: (() => void)[] = [];
   for (const area of areas) {
     if ((area.vertices ?? []).length < 3) continue;
     const style = surfaceStyle(area.style);
@@ -477,9 +567,15 @@ export async function renderBlueprintPDF(project: ProjectFileJSON, meta: Bluepri
       area.vertices,
       surfaceHatch(style?.case ?? "concrete"),
       1,
-      `${name.toUpperCase()} · ${Math.round(surfaceSqFt(area))} SQ FT`,
+      `${name.toUpperCase()} · ${Math.round(pricedSqFt(area))} SQ FT`,
+      surfaceLabelSpot(area.vertices, cover),
+      surfaceNames,
     );
   }
+
+  // Pools, over the surfaces they're cut out of; then the surfaces' names.
+  drawPools(doc, layout, project.pools ?? []);
+  for (const name of surfaceNames) name();
 
   // Features.
   const features = project.featurePolygons ?? [];
@@ -747,7 +843,7 @@ export async function renderBlueprintPDF(project: ProjectFileJSON, meta: Bluepri
       const prev = usedSurfaces.get(kase);
       usedSurfaces.set(kase, {
         name: style?.style ?? area.style,
-        sqFt: (prev?.sqFt ?? 0) + surfaceSqFt(area),
+        sqFt: (prev?.sqFt ?? 0) + pricedSqFt(area),
       });
     }
     if (usedSurfaces.size) {

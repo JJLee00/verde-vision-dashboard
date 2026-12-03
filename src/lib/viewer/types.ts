@@ -82,6 +82,19 @@ export type PoolAreaJSON = {
   // The ground it takes up (coping, hot tubs' stone): [x, z] rings, local
   // metres. A surface round it is priced less this.
   cover?: number[][][] | null;
+  // How the plan sheet draws it (BlueprintPool in the app), [x, z] in local
+  // metres: the coping's outer edge, the water, each step/bench/baja tread,
+  // each hot tub's stone and water, and its name ("POOL · 3' 6"–6' DEEP").
+  sheet?: PoolSheetJSON | null;
+};
+
+export type PoolSheetJSON = {
+  stone: number[][];
+  water: number[][];
+  ledges: number[][][];
+  spas: { stone: number[][]; water: number[][]; middle: number[] }[];
+  middle: number[];
+  label: string;
 };
 
 export type RemovalMarkerJSON = {

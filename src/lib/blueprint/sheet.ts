@@ -63,11 +63,13 @@ export function sheetLayout(project: ProjectFileJSON): SheetLayout | null {
   const features = project.featurePolygons ?? [];
   const hardscape = project.hardscapeAreas ?? [];
   const removals = project.removalMarkers ?? [];
+  const pools = project.pools ?? [];
   if (
     !placements.length &&
     !boundary.length &&
     !withVerts(features).length &&
     !withVerts(hardscape).length &&
+    !withVerts(pools).length &&
     !removals.length
   ) {
     return null;
@@ -92,6 +94,7 @@ export function sheetLayout(project: ProjectFileJSON): SheetLayout | null {
   for (const r of removals) add(r.positionX, r.positionZ);
   for (const f of features) for (const v of f.vertices ?? []) add(v.positionX, v.positionZ);
   for (const h of hardscape) for (const v of h.vertices ?? []) add(v.positionX, v.positionZ);
+  for (const p of pools) for (const v of p.vertices ?? []) add(v.positionX, v.positionZ);
   if (!rx.length) {
     rx.push(0);
     rz.push(0);
@@ -522,6 +525,13 @@ export function planLabels(
   for (const h of project.hardscapeAreas ?? []) {
     if ((h.vertices ?? []).length < 3) continue;
     nameBox(h.vertices, `${surfaceStyle(h.style)?.style ?? h.style} · 000 SQ FT`);
+  }
+  // A pool's name, where the sheet prints it.
+  for (const p of project.pools ?? []) {
+    if (!p.sheet) continue;
+    const [rx, rz] = layout.rotate(p.sheet.middle[0], p.sheet.middle[1]);
+    const [x, y] = layout.toPDF(rx, rz);
+    named.push({ x: r1(x), y: r1(y), w: estimateWidth(p.sheet.label, 9) + 8, h: 9 * 1.15 + 2 });
   }
 
   const { margin: M, titleColumnWidth: T, width: W, height: H } = SHEET;
