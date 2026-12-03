@@ -335,6 +335,135 @@
         "tax": 182.32,
         "total": 2427.3
       }
+    },
+    {
+      "name": "a pool: water by the foot, add-ons by the piece, the patio round it less the pool",
+      "includeLabor": true,
+      "taxRate": 8.6,
+      "prices": {
+        "surface:travertine|sqft": 14,
+        "surface:travertine|labor_sqft": 6,
+        "pool:water|sqft": 85,
+        "pool:water|labor_sqft": 40,
+        "pool:steps|each": 1800,
+        "pool:steps|labor_each": 600,
+        "pool:spa|each": 9500,
+        "pool:spa|labor_each": 2000,
+        "pool:spillway|each": 1200
+      },
+      "laborRates": {},
+      "plants": [],
+      "surfaces": [
+        {
+          "id": "C3333333-3333-4333-8333-333333333333",
+          "style": "Travertine",
+          "width": 12,
+          "depth": 9
+        }
+      ],
+      "pools": [
+        {
+          "id": "D4444444-4444-4444-8444-444444444444",
+          "waterSquareFeet": 312.15,
+          "steps": 1,
+          "bench": 1,
+          "baja": 0,
+          "spa": 1,
+          "spillway": 1,
+          "cover": [
+            [
+              [
+                3,
+                2
+              ],
+              [
+                9,
+                2
+              ],
+              [
+                9,
+                7
+              ],
+              [
+                3,
+                7
+              ]
+            ]
+          ]
+        }
+      ],
+      "bid": [
+        {
+          "ar_key": "pool:D4444444-4444-4444-8444-444444444444:steps",
+          "description": "Pool steps",
+          "source": "ar",
+          "quantity": 2,
+          "unit": "each",
+          "unit_price": 1500,
+          "labor_unit_price": 0,
+          "taxable": true,
+          "price_overridden": true,
+          "labor_overridden": false,
+          "sort_order": 3
+        },
+        {
+          "ar_key": "pool:D4444444-4444-4444-8444-444444444444:baja",
+          "description": "Baja shelf",
+          "source": "ar",
+          "quantity": 1,
+          "unit": "each",
+          "unit_price": 900,
+          "labor_unit_price": 0,
+          "taxable": true,
+          "price_overridden": false,
+          "labor_overridden": false,
+          "sort_order": 4
+        }
+      ],
+      "expect": {
+        "lines": [
+          {
+            "key": "hardscape:C3333333-3333-4333-8333-333333333333",
+            "quantity": 839.58,
+            "unitPrice": 14,
+            "laborUnitPrice": 6
+          },
+          {
+            "key": "pool:D4444444-4444-4444-8444-444444444444",
+            "quantity": 312.15,
+            "unitPrice": 85,
+            "laborUnitPrice": 40
+          },
+          {
+            "key": "pool:D4444444-4444-4444-8444-444444444444:bench",
+            "quantity": 1,
+            "unitPrice": 0,
+            "laborUnitPrice": 0
+          },
+          {
+            "key": "pool:D4444444-4444-4444-8444-444444444444:spa",
+            "quantity": 1,
+            "unitPrice": 9500,
+            "laborUnitPrice": 2000
+          },
+          {
+            "key": "pool:D4444444-4444-4444-8444-444444444444:spillway",
+            "quantity": 1,
+            "unitPrice": 1200,
+            "laborUnitPrice": 0
+          },
+          {
+            "key": "pool:D4444444-4444-4444-8444-444444444444:steps",
+            "quantity": 1,
+            "unitPrice": 1500,
+            "laborUnitPrice": 600
+          }
+        ],
+        "subtotal": 70610.35,
+        "laborSubtotal": 20123.48,
+        "tax": 4341.87,
+        "total": 74952.22
+      }
     }
   ]
 }

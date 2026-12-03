@@ -105,6 +105,13 @@ async function run(c) {
         id: `pl-${i}-${n}`, plantModelName: p.modelName, containerType: p.size, scaleX: 1,
       }))),
     hardscapeAreas: c.surfaces.map((s) => ({ id: s.id, style: s.style, vertices: rect(s.width, s.depth) })),
+    // What the headset uploads with each pool (PoolEstimate.swift).
+    pools: (c.pools ?? []).map((p) => ({
+      id: p.id,
+      vertices: [],
+      estimate: { waterSquareFeet: p.waterSquareFeet, steps: p.steps, bench: p.bench, baja: p.baja, spa: p.spa, spillway: p.spillway },
+      cover: p.cover ?? [],
+    })),
   };
   await rebuildPlantRows(db, "p", design);
   const items = sortItems(db.tables.estimate_items.map((r) => fromRow({

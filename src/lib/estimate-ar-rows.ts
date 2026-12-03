@@ -16,6 +16,7 @@ import { currentSize, plantForModel, unitPrice } from "@/lib/design-edit";
 import { isMissingColumn, round2 } from "@/lib/estimate";
 import { loadPriceBook, type PriceBook } from "@/lib/price-book";
 import { surfaceRates, surfaceSqFt, surfaceStyle } from "@/lib/surfaces";
+import { poolCover, poolLines, surfaceSqFtLessPools, type PoolLine } from "@/lib/pools";
 import type { PlacedPlantJSON, ProjectFileJSON } from "@/lib/viewer/types";
 
 /**
@@ -247,6 +248,7 @@ export async function rebuildPlantRows(
   }
 
   await syncSurfaceRows(supabase, projectId, design, book, perLine, rowColumns);
+  await syncPoolRows(supabase, projectId, design, book, perLine, rowColumns);
 
   // Labor lives on the lines now, so the old single labor line goes — but
   // only once the lines can carry it, or labor would vanish from the bid.
@@ -313,9 +315,12 @@ async function syncSurfaceRows(
   const includeLabor = design.includeLabor === true;
   type Wanted = { description: string; sqFt: number; price: number; labor: number };
   const wanted = new Map<string, Wanted>();
+  // Less any pool in it: a patio round a pool isn't laid under it.
+  const cover = poolCover(design.pools);
   for (const area of design.hardscapeAreas ?? []) {
     const style = surfaceStyle(area.style);
-    const sqFt = Math.round(surfaceSqFt(area) * 100) / 100;
+    const lessPools = surfaceSqFtLessPools(area.vertices ?? [], cover);
+    const sqFt = Math.round((lessPools ?? surfaceSqFt(area)) * 100) / 100;
     if (!style || sqFt <= 0) continue;
     const rates = surfaceRates(style, book);
     wanted.set(`hardscape:${area.id}`, {
@@ -378,6 +383,76 @@ async function syncSurfaceRows(
   }
 
   // Surfaces erased from the design leave the estimate with them.
+  const stale = [...byKey.values()].map((r) => r.id);
+  if (stale.length > 0) {
+    await supabase.from("estimate_items").delete().in("id", stale);
+  }
+}
+
+/**
+ * A pool's rows: its water by the square foot ('pool:<pool id>') and one row
+ * per add-on it has ('pool:<pool id>:<part>'), from the numbers the headset
+ * uploaded with it (src/lib/pools.ts). Same contract as a surface row: the
+ * quantity follows the design, a price is set once (or while still $0), and
+ * anything typed over survives. A pool's rows never change material, so
+ * nothing resets.
+ */
+async function syncPoolRows(
+  supabase: DbClient,
+  projectId: string,
+  design: ProjectFileJSON,
+  book: PriceBook,
+  perLine: boolean,
+  rowColumns: string
+): Promise<void> {
+  const includeLabor = design.includeLabor === true;
+  const wanted = new Map<string, PoolLine>();
+  for (const pool of design.pools ?? []) {
+    for (const line of poolLines(pool, book)) wanted.set(line.arKey, line);
+  }
+
+  const { data: existingRows } = await supabase
+    .from("estimate_items")
+    .select(rowColumns)
+    .eq("project_id", projectId)
+    .eq("source", "ar")
+    .like("ar_key", "pool:%")
+    .returns<ExistingRow[]>();
+  const byKey = new Map(
+    (existingRows ?? []).map((r) => [String(r.ar_key), r])
+  );
+
+  for (const [arKey, row] of wanted) {
+    const existing = byKey.get(arKey) ?? null;
+    const labor = laborFields(perLine, includeLabor, row.labor, existing);
+    if (existing) {
+      const fillPrice = !existing.price_overridden && unpricedNumber(existing.unit_price);
+      const patch = changedFields(existing, {
+        quantity: row.quantity,
+        ...labor,
+        ...(fillPrice ? { unit_price: row.price } : {}),
+      });
+      if (Object.keys(patch).length > 0) {
+        await supabase.from("estimate_items").update(patch).eq("id", existing.id);
+      }
+      byKey.delete(arKey);
+    } else {
+      await supabase.from("estimate_items").insert({
+        project_id: projectId,
+        description: row.description,
+        category: "hardscape",
+        quantity: row.quantity,
+        unit: row.unit,
+        unit_price: row.price,
+        ...labor,
+        taxable: true,
+        source: "ar",
+        ar_key: arKey,
+      });
+    }
+  }
+
+  // A pool (or a pool's add-on) gone from the design leaves the estimate.
   const stale = [...byKey.values()].map((r) => r.id);
   if (stale.length > 0) {
     await supabase.from("estimate_items").delete().in("id", stale);

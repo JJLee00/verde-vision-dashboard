@@ -63,6 +63,27 @@ export type HardscapeAreaJSON = {
   leveling?: unknown;
 };
 
+// A pool built in the headset (PoolArea in the app). Only what the
+// dashboard reads is typed: the outline's corners, and what the headset
+// worked out for it at upload (PoolEstimate.swift) — the dashboard has no
+// pool geometry of its own.
+export type PoolAreaJSON = {
+  id: string;
+  vertices: LocalPoint[];
+  // Square feet of water, and how many of each add-on.
+  estimate?: {
+    waterSquareFeet: number;
+    steps?: number;
+    bench?: number;
+    baja?: number;
+    spa?: number;
+    spillway?: number;
+  } | null;
+  // The ground it takes up (coping, hot tubs' stone): [x, z] rings, local
+  // metres. A surface round it is priced less this.
+  cover?: number[][][] | null;
+};
+
 export type RemovalMarkerJSON = {
   id: string;
   positionX: number;
@@ -80,6 +101,7 @@ export type ProjectFileJSON = {
   boundaryIsClosed?: boolean | null;
   featurePolygons?: FeaturePolygonJSON[] | null;
   hardscapeAreas?: HardscapeAreaJSON[] | null;
+  pools?: PoolAreaJSON[] | null;
   removalMarkers?: RemovalMarkerJSON[] | null;
   // Registered alignment plates (MarkerRegistration in the app): "A" … "F",
   // at a local [x, y, z]. The blueprint marks where each one is mounted.
