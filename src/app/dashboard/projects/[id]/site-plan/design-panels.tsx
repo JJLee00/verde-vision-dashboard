@@ -6,12 +6,16 @@
 
 import { closestSize, PLANTS, plantForKey, SIZE_ORDER, thumbnailURL, type CatalogPlant } from "@/lib/design-edit";
 import {
+  deskPoolLines,
   plantPrice,
   surfacePrice,
   surfaceRate,
   surfaceSqFtOf,
   designTotal,
 } from "@/lib/site-plan/design";
+import type { PoolRecipe } from "@/lib/pool/design";
+import { SHAPE_TITLES } from "@/lib/pool/shapes";
+import { BORDERS, PEBBLES } from "./pool-art";
 import type { PlanPlant, PlanSurface, XZ } from "@/lib/site-plan/plan";
 import { useState } from "react";
 import { SurfaceSwatch } from "./drawing";
@@ -260,6 +264,9 @@ function scheduleOf(plants: PlanPlant[]): Row[] {
 export function Schedule({
   plants,
   surfaces,
+  pools = [],
+  poolName = () => "Pool",
+  onOpenPool,
   others,
   prices,
   selected,
@@ -268,6 +275,11 @@ export function Schedule({
 }: {
   plants: PlanPlant[];
   surfaces: PlanSurface[];
+  /** Pools built here, each with its lines. */
+  pools?: PoolRecipe[];
+  poolName?: (id: string) => string;
+  /** A pool's row opens it in the pool builder. */
+  onOpenPool?: (id: string) => void;
   /** The ground pools built in the headset take: surfaces are priced less it. */
   poolCover?: XZ[][];
   /** Items placed on the headset the catalog can't name. */
@@ -277,16 +289,19 @@ export function Schedule({
   onSelect: (id: string) => void;
 }) {
   const rows = scheduleOf(plants);
-  const total = designTotal(plants, surfaces, prices, poolCover);
+  const total = designTotal(plants, surfaces, prices, poolCover, pools);
+  const poolRows = pools.map((p) => ({ pool: p, lines: deskPoolLines(p, prices) }));
   const unpriced =
-    rows.some((r) => plantPrice(r, prices) === 0) || surfaces.some((s) => surfaceRate(s.style, prices) === 0);
+    rows.some((r) => plantPrice(r, prices) === 0) ||
+    surfaces.some((s) => surfaceRate(s.style, prices) === 0) ||
+    poolRows.some((r) => r.lines.some((l) => l.price === 0));
 
   return (
     <div className="pb-3">
       <div className="px-4 pb-2 pt-4">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">In this design</p>
       </div>
-      {rows.length === 0 && surfaces.length === 0 ? (
+      {rows.length === 0 && surfaces.length === 0 && pools.length === 0 ? (
         <p className="px-4 text-sm text-muted">
           Nothing placed yet. Pick a plant on the left and click the plan to place it.
         </p>
@@ -343,6 +358,55 @@ export function Schedule({
               </li>
             );
           })}
+          {poolRows.map(({ pool, lines }) => {
+            const price = lines.reduce((t, l) => t + l.quantity * l.price, 0);
+            const water = PEBBLES[pool.finish?.pebble ?? "blueGrey"][1];
+            const border = BORDERS[pool.finish?.border ?? "travertine"][1];
+            return (
+              <li key={pool.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(pool.id)}
+                  onDoubleClick={() => onOpenPool?.(pool.id)}
+                  title={onOpenPool ? "Double-click to open it in the pool builder" : undefined}
+                  className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm transition ${
+                    selected === pool.id ? "bg-accent/10 font-semibold text-ink" : "text-body hover:bg-card-hover"
+                  }`}
+                >
+                  <span
+                    className="mx-0.5 h-[15px] w-5 shrink-0 rounded-[5px]"
+                    style={{
+                      background: `linear-gradient(160deg, color-mix(in srgb, ${water} 65%, #fff), ${water})`,
+                      boxShadow: `0 0 0 3px ${border}, 0 0 0 4px rgba(28,42,33,.3)`,
+                    }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{poolName(pool.id)}</span>
+                    <span className="block text-[11px] font-normal text-muted">
+                      {SHAPE_TITLES[pool.shape ?? "freehand"]}
+                      {pool.reached != null ? " · unfinished" : ""}
+                    </span>
+                  </span>
+                  <span className="w-16 shrink-0 text-right text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {price > 0 ? money(Math.round(price)) : "—"}
+                  </span>
+                </button>
+                <ul className="pb-1 pl-[50px] pr-4">
+                  {lines.map((l) => (
+                    <li key={l.arKey} className="flex items-baseline gap-2 py-px text-[11.5px] text-muted">
+                      <span className="min-w-0 flex-1 truncate">{l.description}</span>
+                      <span className="shrink-0" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {l.unit === "ft²" ? `${Math.round(l.quantity).toLocaleString()} ft²` : `×${l.quantity}`}
+                      </span>
+                      <span className="w-14 shrink-0 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {l.price > 0 ? money(Math.round(l.quantity * l.price)) : "—"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
         </ul>
       )}
       {others > 0 && (
@@ -360,7 +424,7 @@ export function Schedule({
       {unpriced && (
         <p className="px-4 pt-1 text-[11px] leading-relaxed text-faint">
           A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices and Hardscape
-          Prices pages.
+          Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
         </p>
       )}
     </div>

@@ -16,12 +16,18 @@ import { SurfaceSwatch } from "./drawing";
 import { CursorIcon, PlusIcon, RedoIcon, RulerIcon, SearchIcon, UndoIcon } from "./icons";
 import { money, SURFACE_TOOLS, Thumb } from "./design-panels";
 import type { Tool } from "./sheet";
+import type { PoolShape } from "@/lib/pool/design";
+import { feet } from "@/lib/pool/design";
+import { SHAPE_TITLES, STARTING_SHAPES, shapeSize } from "@/lib/pool/shapes";
+
+/** A pool to set down: one of the starting shapes, or traced by hand. */
+export type PoolPick = PoolShape | "trace";
 
 export type Slot = { kind: "plant"; key: string; size: string } | { kind: "surface"; style: string } | null;
 
 export const SLOT_COUNT = 7;
 
-const CATEGORIES = ["Succulent", "Tree", "Shrub", "Groundcover", "Lighting", "Hardscape"];
+const CATEGORIES = ["Succulent", "Tree", "Shrub", "Groundcover", "Lighting", "Hardscape", "Pools"];
 const TOOL_NAME: Partial<Record<Tool, string>> = { rect: "Rectangle", area: "Shape", circle: "Circle" };
 const STORE = "vv.design-bar.v1";
 
@@ -96,6 +102,8 @@ export function InventoryBar({
   onRedo,
   prices,
   editable,
+  onPool,
+  poolsNote = null,
 }: {
   slots: Slot[];
   /** The bar changed; `active` follows a slot that was moved. */
@@ -116,6 +124,10 @@ export function InventoryBar({
   onRedo: () => void;
   prices: Record<string, number>;
   editable: boolean;
+  /** A pool shape was picked, to set down (or trace). Absent: pools can't
+   *  be built here, and `poolsNote` says why. */
+  onPool?: (pick: PoolPick) => void;
+  poolsNote?: string | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // The slot whose sizes are open, and the slot the catalog fills.
@@ -188,7 +200,21 @@ export function InventoryBar({
       onDoubleClick={(e) => e.stopPropagation()}
     >
       {browsing != null && (
-        <Browser slots={slots} prices={prices} onChoose={choose} onClose={() => setBrowsing(null)} />
+        <Browser
+          slots={slots}
+          prices={prices}
+          onChoose={choose}
+          onClose={() => setBrowsing(null)}
+          onPool={
+            onPool
+              ? (pick) => {
+                  setBrowsing(null);
+                  onPool(pick);
+                }
+              : undefined
+          }
+          poolsNote={poolsNote}
+        />
       )}
       {pop != null && slots[pop] && (
         <SlotPopover
@@ -523,23 +549,32 @@ function Browser({
   prices,
   onChoose,
   onClose,
+  onPool,
+  poolsNote,
 }: {
   slots: Slot[];
   prices: Record<string, number>;
   onChoose: (s: Slot) => void;
   onClose: () => void;
+  onPool?: (pick: PoolPick) => void;
+  poolsNote: string | null;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
   const plants = PLANTS.filter(
     (p) =>
+      category !== "Pools" &&
       (!category || p.category === category) &&
       (!q || p.name.toLowerCase().includes(q) || (p.botanicalName ?? "").toLowerCase().includes(q))
   );
   const surfaces = OFFERED_SURFACES.filter(
     ({ style }) => (!category || category === "Hardscape") && (!q || style.toLowerCase().includes(q))
   );
+  const poolShapes =
+    !category || category === "Pools"
+      ? STARTING_SHAPES.filter((k) => !q || "pool".includes(q) || q.includes("pool") || SHAPE_TITLES[k].toLowerCase().includes(q))
+      : [];
   // The size a plant goes on the bar in: the one already there, if it is.
   const sizeOf = (p: CatalogPlant) =>
     (slots.find((s) => s?.kind === "plant" && s.key === p.key) as { size: string } | undefined)?.size ?? p.sizes[0]?.size;
@@ -645,7 +680,50 @@ function Browser({
             </div>
           </>
         )}
-        {plants.length === 0 && surfaces.length === 0 && <p className="text-sm text-muted">Nothing matches “{query}”.</p>}
+        {poolShapes.length > 0 && (
+          <>
+            <p className="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wider text-faint first:mt-0">Pools</p>
+            {onPool ? (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  {poolShapes.map((k) => {
+                    const [l, w] = shapeSize(k);
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => onPool(k)}
+                        className="grid gap-1.5 rounded-xl border border-rule bg-white p-2 pb-2.5 text-left transition hover:border-accent"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- local thumbnails under public/ */}
+                        <img src={`/pools/shape-${k}.webp`} alt={`${SHAPE_TITLES[k]} pool`} className="aspect-[900/423] w-full object-contain" />
+                        <span className="text-xs text-muted">
+                          <b className="block text-sm font-semibold text-ink">{SHAPE_TITLES[k]}</b>
+                          {feet(l)} × {feet(w)} to start
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                  <button
+                    type="button"
+                    onClick={() => onPool("trace")}
+                    className="py-1.5 font-semibold text-accent underline underline-offset-[3px]"
+                  >
+                    Trace your own
+                  </button>
+                  <span>The same pictures as the headset&apos;s pool library.</span>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted">{poolsNote ?? "Pools can't be built here."}</p>
+            )}
+          </>
+        )}
+        {plants.length === 0 && surfaces.length === 0 && poolShapes.length === 0 && (
+          <p className="text-sm text-muted">Nothing matches “{query}”.</p>
+        )}
       </div>
     </div>
   );

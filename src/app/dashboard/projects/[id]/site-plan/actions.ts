@@ -96,7 +96,7 @@ export async function saveSitePlan(
   const headsetSees = (p: typeof plan | null) =>
     p ? JSON.stringify([p.candidate, headsetFeatures(p), headsetPlants(p), headsetSurfaces(p)]) : null;
   const changed = headsetSees(old) !== headsetSees(plan);
-  const designed = (p: SitePlan | null) => JSON.stringify([p?.plants ?? [], p?.surfaces ?? []]);
+  const designed = (p: SitePlan | null) => JSON.stringify([p?.plants ?? [], p?.surfaces ?? [], p?.pools ?? []]);
 
   const { error } = await supabase
     .from("projects")

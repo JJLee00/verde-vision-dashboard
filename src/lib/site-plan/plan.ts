@@ -18,6 +18,8 @@ import type { BlueprintCandidate, LatLng } from "@/lib/blueprint/types";
 import type { MapOffset } from "@/lib/blueprint/trace";
 import { closestSize, plantForKey } from "@/lib/design-edit";
 import { STYLES } from "@/lib/surfaces";
+import type { PoolRecipe } from "@/lib/pool/design";
+import { poolsOf } from "@/lib/pool/parse";
 
 /** The headset's FeatureType raw values (Boundarypoint.swift), in its order. */
 export const FEATURE_TYPES = [
@@ -183,6 +185,10 @@ export interface SitePlan {
    *  Design tab, which is the same as none. */
   plants?: PlanPlant[];
   surfaces?: PlanSurface[];
+  /** Pools built in the Design tab's pool builder, in the plan's frame on
+   *  level ground (y = 0). Dashboard-only until the headset learns to
+   *  place them (it ignores the key). */
+  pools?: PoolRecipe[];
   /** Derived from the rest for headsets that predate `features`. */
   candidate: BlueprintCandidate;
 }
@@ -526,6 +532,8 @@ export function parseDraft(raw: unknown): PlanDraft {
 
   const plants = parsePlants(d.plants);
   const surfaces = parseSurfaces(d.surfaces);
+  const pools = poolsOf(d.pools);
+  if (typeof pools === "string") throw new PlanError(pools);
 
   const mainHouseId =
     typeof d.mainHouseId === "string" && features.some((x) => x.id === d.mainHouseId && x.type === "House")
@@ -553,6 +561,7 @@ export function parseDraft(raw: unknown): PlanDraft {
     ...(mainHouseId ? { mainHouseId } : {}),
     ...(plants.length ? { plants } : {}),
     ...(surfaces.length ? { surfaces } : {}),
+    ...(pools.length ? { pools } : {}),
   };
 }
 

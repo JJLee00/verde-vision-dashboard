@@ -177,4 +177,10 @@ const FIXTURE_PRICES: Record<string, number> = {
   "texas sage|5g": 24,
   "surface:turf|sqft": 9.5,
   "surface:travertine|sqft": 14,
+  "pool:water|sqft": 85,
+  "pool:steps|each": 1800,
+  "pool:bench|each": 1400,
+  "pool:baja|each": 3200,
+  "pool:spa|each": 14500,
+  "pool:spillway|each": 1600,
 };

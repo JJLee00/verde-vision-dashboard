@@ -1,6 +1,8 @@
 // The site plan on the blueprint PDF, before the corner walk.
 
-import type { LocalPoint, PlacedPlantJSON, ProjectFileJSON } from "@/lib/viewer/types";
+import type { LocalPoint, PlacedPlantJSON, PoolAreaJSON, ProjectFileJSON } from "@/lib/viewer/types";
+import type { PoolRecipe } from "@/lib/pool/design";
+import { uploadFields } from "@/lib/pool/build";
 import { areaOf, placementOf } from "./design";
 import { boundaryOutline, outlineOf, type SitePlan, type XZ } from "./plan";
 
@@ -14,7 +16,7 @@ import { boundaryOutline, outlineOf, type SitePlan, type XZ } from "./plan";
  */
 export function sheetDesign(
   design: ProjectFileJSON | null,
-  plan: Pick<SitePlan, "features" | "boundary" | "boundarySmooth" | "plants" | "surfaces"> | null,
+  plan: Pick<SitePlan, "features" | "boundary" | "boundarySmooth" | "plants" | "surfaces" | "pools"> | null,
   name: string
 ): ProjectFileJSON | null {
   if (!plan || design?.outlinePlacement || headsetDrew(design)) return design;
@@ -32,17 +34,25 @@ export function sheetDesign(
     boundaryIsClosed: plan.boundary.length >= 3,
     placements: (plan.plants ?? []).map((p) => placementOf(p)).filter((p): p is PlacedPlantJSON => p != null),
     hardscapeAreas: (plan.surfaces ?? []).map(areaOf),
+    pools: (plan.pools ?? []).map(poolArea),
   };
 }
 
+/** A pool built at the desk as the headset uploads one: the recipe, with
+ *  the estimate, the ground it covers and its drawing worked out here. */
+export function poolArea(pool: PoolRecipe): PoolAreaJSON {
+  return { ...pool, ...uploadFields(pool) } as PoolAreaJSON;
+}
+
 /** Whether the headset has drawn anything of its own — a plant, a shape,
- *  the lot, a surface. */
+ *  the lot, a surface, a pool. */
 export function headsetDrew(design: ProjectFileJSON | null): boolean {
   return (
     (design?.placements?.length ?? 0) +
       (design?.featurePolygons?.length ?? 0) +
       (design?.boundaryPoints?.length ?? 0) +
-      (design?.hardscapeAreas?.length ?? 0) >
+      (design?.hardscapeAreas?.length ?? 0) +
+      (design?.pools?.length ?? 0) >
     0
   );
 }

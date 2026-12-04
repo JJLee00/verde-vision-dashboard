@@ -71,6 +71,10 @@ import {
   type View,
 } from "./geometry";
 import { CopyIcon, CurveIcon, LockIcon, RedoIcon, TrashIcon, UndoIcon } from "./icons";
+import type { PoolRecipe } from "@/lib/pool/design";
+import { moved as movedPool } from "@/lib/pool/shapes";
+import { drawnPool, poolAt } from "./pool-art";
+import type { PoolInput } from "./pool-editor";
 
 /**
  * The drafting sheet: the locked photo of the yard under a sheet of paper,
@@ -98,6 +102,8 @@ export type Doc = {
   mainHouseId?: string;
   plants: PlanPlant[];
   surfaces: PlanSurface[];
+  /** Pools built here, in the pool builder. */
+  pools: PoolRecipe[];
 };
 /** `place` plants whatever the catalog has picked, a click at a time. */
 export type Tool = "select" | "area" | "rect" | "line" | "circle" | "measure" | "place";
@@ -222,6 +228,7 @@ export function removeShape(doc: Doc, id: string): Doc {
     mainHouseId: doc.mainHouseId === id ? undefined : doc.mainHouseId,
     plants: doc.plants.filter((p) => p.id !== id),
     surfaces: doc.surfaces.filter((s) => s.id !== id),
+    pools: doc.pools.filter((p) => p.id !== id),
   };
 }
 
@@ -352,6 +359,9 @@ type Gesture =
   | { kind: "radius"; id: string; base: Doc }
   | { kind: "frame"; sides: FrameSides; base: PlanFrame; start: Pt; moved: boolean }
   | { kind: "plantMove"; id: string; base: Doc; start: Pt; from: XZ; moved: boolean }
+  | { kind: "poolMove"; id: string; base: Doc; start: Pt; from: XZ; moved: boolean }
+  // A drag the pool builder took: it follows it.
+  | { kind: "pool" }
   | { kind: "plantTurn"; id: string; base: Doc; centre: XZ; a0: number; r0: number }
   // `id`: the plant pressed on — a click without a drag picks it alone.
   | { kind: "groupMove"; id: string; ids: string[]; base: Doc; start: Pt; moved: boolean }
@@ -419,6 +429,13 @@ export function Sheet({
   guided = false,
   onPhotoMoved,
   frameFollowsImage = false,
+  poolArt,
+  poolOver,
+  poolInput = null,
+  onOpenPool,
+  poolHint = null,
+  cover: coverProp,
+  quiet = false,
 }: {
   handle: RefObject<SheetHandle | null>;
   doc: Doc;
@@ -488,6 +505,21 @@ export function Sheet({
   /** The frame is the uploaded plan's sheet of paper (a plan started from
    *  it): while the plan is turned, the paper turns with it. */
   frameFollowsImage?: boolean;
+  /** Pools built here, drawn over the surfaces (pool-editor.tsx). */
+  poolArt?: (S: (p: XZ) => Pt, ppm: number, pools: PoolRecipe[]) => React.ReactNode;
+  /** The pool builder's handles, over everything. */
+  poolOver?: (S: (p: XZ) => Pt, ppm: number) => React.ReactNode;
+  /** While a pool is built, or set down: the pointer and keys are its. */
+  poolInput?: PoolInput | null;
+  /** A double click on a pool built here: open it in the pool builder. */
+  onOpenPool?: (id: string) => void;
+  /** What the pool builder says to do, in place of the sheet's own hint. */
+  poolHint?: string | null;
+  /** The ground every pool takes, for the surfaces round them. Absent:
+   *  the headset's pools' own. */
+  cover?: XZ[][];
+  /** Everything but the pool being built, faded. */
+  quiet?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
@@ -534,7 +566,7 @@ export function Sheet({
   // Each surface a pool stands in: its square feet less the pool, and where
   // its name goes clear of it (the PDF's rules, lib/pools.ts).
   const poolRound = useMemo(() => {
-    const cover = pools.flatMap((p) => p.cover);
+    const cover = coverProp ?? pools.flatMap((p) => p.cover);
     const out = new Map<string, { sqft?: number; at?: XZ }>();
     if (!cover.length) return out;
     for (const x of shown.surfaces) {
@@ -544,7 +576,7 @@ export function Sheet({
       out.set(x.id, { sqft, at: surfaceLabelSpot(verts, cover) ?? undefined });
     }
     return out;
-  }, [pools, shown.surfaces]);
+  }, [pools, coverProp, shown.surfaces]);
   const shownPlants = useMemo(
     () => shown.plants.map(sheetPlant).filter((p): p is SheetPlant => p != null),
     [shown.plants]
@@ -824,6 +856,9 @@ export function Sheet({
       // Plants lie on top of the surfaces they're planted beside.
       const plant = plantAt(shownPlants, p, v.ppm);
       if (plant) return plant;
+      // Pools lie over the surfaces round them.
+      const pool = poolAt(shown.pools, p);
+      if (pool) return pool;
       for (const s of shown.surfaces) {
         if (s.shape === "circle") {
           const d = dist(p, s.points[0]);
@@ -1022,6 +1057,14 @@ export function Sheet({
     };
     if (e.button === 1 || spaceHeld) return pan(null);
 
+    // Building a pool, or setting one down: presses are the builder's.
+    if (poolInput) {
+      const took = poolInput.down(toPlan(view, size, at), at, { S: (q) => toScreen(view, size, q), ppm: view.ppm });
+      if (took === "drag") gesture.current = { kind: "pool" };
+      else pan(took);
+      return;
+    }
+
     // Lining up an uploaded plan: clicks are for it alone.
     if (imageTool && image && shownImage) {
       const p = toPlan(view, size, at);
@@ -1144,6 +1187,11 @@ export function Sheet({
         else pan(null);
         return;
       }
+      if (shown.pools.some((q) => q.id === hit)) {
+        if (editable) gesture.current = { kind: "poolMove", id: hit, base: shown, start: at, from: p, moved: false };
+        else pan(null);
+        return;
+      }
       // A locked shape stays put: dragging it pans instead.
       if (editable && !shapeOf(shown, hit)?.locked) {
         gesture.current = { kind: "move", id: hit, base: shown, start: at, from: p, moved: false };
@@ -1165,7 +1213,19 @@ export function Sheet({
 
   /** Double click: a corner turns smooth or sharp; an edge gets a new corner. */
   function onDoubleClick(e: React.MouseEvent) {
-    if (!view || !selected || e.button !== 0) return;
+    if (!view || e.button !== 0) return;
+    if (poolInput) {
+      const at = local(e);
+      poolInput.dbl(toPlan(view, size, at), at, { S: (q) => toScreen(view, size, q), ppm: view.ppm });
+      return;
+    }
+    // A pool built here opens in the pool builder.
+    if (layer === "design" && onOpenPool && tool === "select") {
+      const p = toPlan(view, size, local(e));
+      const hit = hitShape(p, view);
+      if (hit && shown.pools.some((q) => q.id === hit)) return onOpenPool(hit);
+    }
+    if (!selected) return;
     const h = handlesOf(selected, view);
     const s = shapeOf(doc, selected);
     if (!h || !s || s.radius != null) return;
@@ -1197,6 +1257,10 @@ export function Sheet({
     if (!view) return;
     const at = local(e);
     const g = gesture.current;
+    if (!g && poolInput) {
+      poolInput.hover(toPlan(view, size, at), at, { S: (q) => toScreen(view, size, q), ppm: view.ppm });
+      return;
+    }
     if (!g) {
       if (imageTool) {
         setImgHover(toPlan(view, size, at));
@@ -1236,6 +1300,17 @@ export function Sheet({
     }
     const far = (start: Pt) => Math.hypot(at[0] - start[0], at[1] - start[1]) > CLICK_SLOP;
     switch (g.kind) {
+      case "pool":
+        poolInput?.move(toPlan(view, size, at), at, { S: (q) => toScreen(view, size, q), ppm: view.ppm });
+        return;
+      case "poolMove": {
+        if (!g.moved && !far(g.start)) return;
+        g.moved = true;
+        const p = toPlan(view, size, at);
+        const d: XZ = [p[0] - g.from[0], p[1] - g.from[1]];
+        setLive({ ...g.base, pools: g.base.pools.map((q) => (q.id === g.id ? movedPool(q, d) : q)) });
+        return;
+      }
       case "pan": {
         if (!g.moved && !far(g.start)) return;
         g.moved = true;
@@ -1382,6 +1457,10 @@ export function Sheet({
       if (!g.moved) g.onClick?.();
       return;
     }
+    if (g.kind === "pool") {
+      poolInput?.up();
+      return;
+    }
     if (g.kind === "frame") {
       const f = liveFrame;
       setLiveFrame(null);
@@ -1438,7 +1517,7 @@ export function Sheet({
 
   function removeSelected() {
     if (!editable || !selected) return;
-    if (plantOf(doc, selected)) {
+    if (plantOf(doc, selected) || doc.pools.some((q) => q.id === selected)) {
       apply((d) => removeShape(d, selected));
       onSelect(null);
       return;
@@ -1480,6 +1559,7 @@ export function Sheet({
     };
     const onDown = (e: KeyboardEvent) => {
       if (typing(e)) return;
+      if (poolInput && !(e.metaKey || e.ctrlKey) && poolInput.key(e)) return;
       if (e.key === " ") {
         e.preventDefault();
         setSpaceHeld(true);
@@ -1539,7 +1619,7 @@ export function Sheet({
             return;
           }
           if (!editable || !selected) return;
-          if (plantOf(doc, selected)) return removeSelected();
+          if (plantOf(doc, selected) || doc.pools.some((q) => q.id === selected)) return removeSelected();
           const s = shapeOf(doc, selected);
           if (!s) return;
           if (vertexSel?.id === selected && !s.locked && s.radius == null && s.pts.length > (s.closed ? 3 : 2)) {
@@ -1653,6 +1733,20 @@ export function Sheet({
     };
   })();
 
+  // A picked pool's buttons, over it.
+  const poolBar = (() => {
+    const pool = selected && !poolInput ? shown.pools.find((q) => q.id === selected) : null;
+    const d = pool ? drawnPool(pool) : null;
+    if (!d || !actions || tool !== "select" || live) return null;
+    const scr = d.stone.map(S);
+    const xs = scr.map((q) => q[0]);
+    const top = Math.min(...scr.map((q) => q[1]));
+    return {
+      x: Math.min(size.w - 170, Math.max(170, (Math.min(...xs) + Math.max(...xs)) / 2)),
+      y: Math.max(120, top - 12),
+    };
+  })();
+
   // The selected shape's toolbar, under it — or over it, near the bottom.
   const bar = (() => {
     if (!sel || !editable || tool !== "select" || live) return null;
@@ -1671,6 +1765,8 @@ export function Sheet({
   const overNow = !drawing && !panning && !gesture.current ? over : null;
   const cursor = panning
     ? "grabbing"
+    : poolInput?.cursor
+      ? poolInput.cursor
     : spaceHeld
       ? "grab"
       : imageTool
@@ -1690,6 +1786,7 @@ export function Sheet({
   };
   const hintText =
     notice ??
+    poolHint ??
     (imageTool
       ? imageHint(imageTool, imgPts.length)
       : hint(
@@ -1731,6 +1828,7 @@ export function Sheet({
         setHover(null);
         setOver(null);
         setImgHover(null);
+        poolInput?.hover(null, null, null);
       }}
       onDoubleClick={onDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
@@ -1809,7 +1907,7 @@ export function Sheet({
         )}
 
         {/* The yard as it is: in full while it's traced, quieter under the design. */}
-        <g opacity={layer === "design" ? 0.6 : 1}>
+        <g opacity={layer === "design" ? (quiet ? 0.35 : 0.6) : 1}>
           {shown.boundary.length >= 3 && (
             <BoundaryArt pts={shown.boundary.map(S)} smooth={shown.boundarySmooth} halo={photo} />
           )}
@@ -1842,7 +1940,7 @@ export function Sheet({
               wash={wash}
               sqft={round?.sqft ?? surfaceSqFtOf(x)}
               labelAt={round?.at ? S(round.at) : undefined}
-              dim={layer === "site"}
+              dim={layer === "site" || quiet}
               locked={x.locked}
             />
           );
@@ -1850,11 +1948,12 @@ export function Sheet({
 
         {/* Pools built in the headset, over the surfaces they're cut out of. */}
         {pools.map((p) => (
-          <PoolArt key={p.id} pool={p} S={S} dim={layer === "site"} />
+          <PoolArt key={p.id} pool={p} S={S} dim={layer === "site" || quiet} />
         ))}
+        {poolArt?.(S, view.ppm, shown.pools)}
       </svg>
 
-      <PlantLayer plants={[...others, ...shownPlants]} view={view} size={size} faded={layer === "site"} ghost={ghost} halo={photo} />
+      <PlantLayer plants={[...others, ...shownPlants]} view={view} size={size} faded={layer === "site" || quiet} ghost={ghost} halo={photo} />
 
       <svg className="absolute inset-0" width={size.w} height={size.h}>
         {/* The frame's handles: drag them to take in more photo, or less. */}
@@ -2008,6 +2107,9 @@ export function Sheet({
           <Tape a={measured ? measured[0] : pts[0]} b={measured ? measured[1] : next!} S={S} />
         )}
 
+        {/* The pool builder's handles. */}
+        {poolOver?.(S, view.ppm)}
+
         {/* Where the cursor snapped, and why. */}
         {hover && drawing && <SnapMark snapped={hover.snapped} S={S} />}
       </svg>
@@ -2033,6 +2135,12 @@ export function Sheet({
           <BigButton title="Redo (⇧⌘Z)" disabled={!canRedo || !!active} onClick={redo}>
             <RedoIcon />
           </BigButton>
+        </div>
+      )}
+
+      {poolBar && (
+        <div className="absolute z-10 -translate-x-1/2 -translate-y-full" style={{ left: poolBar.x, top: poolBar.y }} {...shield}>
+          {actions}
         </div>
       )}
 

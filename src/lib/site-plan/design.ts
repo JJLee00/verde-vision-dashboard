@@ -12,8 +12,10 @@ import { quatYaw } from "@/lib/blueprint/sheet";
 import { plantForKey, plantForModel, currentSize, type CatalogPlant, type CatalogSize } from "@/lib/design-edit";
 import { gridPrice } from "@/lib/price-book";
 import { STYLES, SURFACE_PRICE_SIZE, surfacePriceKey, surfaceStyle } from "@/lib/surfaces";
-import { surfaceSqFtLessPools, tidyRing } from "@/lib/pools";
-import type { HardscapeAreaJSON, LocalPoint, PlacedPlantJSON, ProjectFileJSON } from "@/lib/viewer/types";
+import { poolLines, surfaceSqFtLessPools, tidyRing, type PoolLine } from "@/lib/pools";
+import { poolEstimate } from "@/lib/pool/build";
+import type { PoolRecipe } from "@/lib/pool/design";
+import type { HardscapeAreaJSON, LocalPoint, PlacedPlantJSON, PoolAreaJSON, ProjectFileJSON } from "@/lib/viewer/types";
 import { localToGeo, type WalkFit } from "./placed";
 import { outlineOf, polygonArea, SQ_FT_PER_SQ_M, type PlanPlant, type PlanSurface, type XZ } from "./plan";
 
@@ -95,9 +97,34 @@ export function areaOf(s: PlanSurface): HardscapeAreaJSON {
   };
 }
 
-/** What a design comes to in materials: plants and surfaces at grid price. */
-export function designTotal(plants: PlanPlant[], surfaces: PlanSurface[], prices: Record<string, number>, cover: XZ[][] = []): number {
-  const sum = plants.reduce((t, p) => t + plantPrice(p, prices), 0) + surfaces.reduce((t, s) => t + surfacePrice(s, prices, cover), 0);
+/* ── Pools ───────────────────────────────────────────────────────── */
+
+/** A pool built at the desk, as the estimate prices it: the water by the
+ *  square foot and each add-on, at the org's prices (lib/pools.ts). The
+ *  same lines the estimate gets once it's saved. */
+export function deskPoolLines(pool: PoolRecipe, prices: Record<string, number>): PoolLine[] {
+  const e = poolEstimate(pool);
+  const estimate = { ...e, waterSquareFeet: Math.round(e.waterSquareFeet * 100) / 100 };
+  return poolLines({ id: pool.id, vertices: [], estimate } as PoolAreaJSON, { prices, laborRates: {} });
+}
+
+/** What a pool comes to in materials. */
+export const deskPoolPrice = (pool: PoolRecipe, prices: Record<string, number>) =>
+  deskPoolLines(pool, prices).reduce((t, l) => t + l.quantity * l.price, 0);
+
+/** What a design comes to in materials: plants, surfaces and pools at grid
+ *  price. */
+export function designTotal(
+  plants: PlanPlant[],
+  surfaces: PlanSurface[],
+  prices: Record<string, number>,
+  cover: XZ[][] = [],
+  pools: PoolRecipe[] = []
+): number {
+  const sum =
+    plants.reduce((t, p) => t + plantPrice(p, prices), 0) +
+    surfaces.reduce((t, s) => t + surfacePrice(s, prices, cover), 0) +
+    pools.reduce((t, p) => t + deskPoolPrice(p, prices), 0);
   return Math.round(sum * 100) / 100;
 }
 

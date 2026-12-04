@@ -48,6 +48,10 @@ import {
 import { clearSitePlan, saveSitePlan } from "./actions";
 import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./address-search";
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
+import { groundCover } from "@/lib/pool/build";
+import { deskPoolPrice } from "@/lib/site-plan/design";
+import { usePoolEditor } from "./pool-editor";
+import { PoolActions, poolShapeName } from "./pool-panel";
 import { InventoryBar, keepSlots, savedSlots, seedSlots, SLOT_COUNT, type Slot } from "./inventory-bar";
 import { displayName, PlanPatterns, SurfacePatterns, SurfaceSwatch, TypeSwatch } from "./drawing";
 import { feetInches, squareUp, sqFt, type View } from "./geometry";
@@ -144,6 +148,7 @@ const docOf = (plan: SitePlan | null): Doc => ({
   ...(plan?.mainHouseId ? { mainHouseId: plan.mainHouseId } : {}),
   plants: plan?.plants ?? [],
   surfaces: plan?.surfaces ?? [],
+  pools: plan?.pools ?? [],
 });
 
 /** A design the headset holds — placed by the corner walk, or made there:
@@ -158,7 +163,9 @@ function startOf(initial: SitePlan | null, walked: Walked | null): Doc {
   const doc = docOf(initial);
   if (!walked) return doc;
   const { plants, surfaces } = designOnPlan(walked.project, walked.fit);
-  return { ...doc, plants, surfaces };
+  // Pools built here before the walk aren't placed by it yet: the headset's
+  // own pools are what's in the yard (drawn from the project).
+  return { ...doc, plants, surfaces, pools: [] };
 }
 
 /** A placement the catalog can't name, drawn on the plan where it stands. */
@@ -328,7 +335,12 @@ export function SitePlanBuilder({
   const canTrace = siteEditable && !needsScale;
   const designEditable = !designReadOnly && !framing && frame != null && !needsScale;
   const editable = view === "plan" && (layer === "site" ? canTrace : designEditable);
-  const empty = doc.features.length === 0 && doc.boundary.length === 0 && doc.plants.length === 0 && doc.surfaces.length === 0;
+  const empty =
+    doc.features.length === 0 &&
+    doc.boundary.length === 0 &&
+    doc.plants.length === 0 &&
+    doc.surfaces.length === 0 &&
+    doc.pools.length === 0;
 
   /* ── Saving, before the walk ── */
 
@@ -350,6 +362,7 @@ export function SitePlanBuilder({
           ...(doc.mainHouseId ? { mainHouseId: doc.mainHouseId } : {}),
           ...(doc.plants.length ? { plants: doc.plants } : {}),
           ...(doc.surfaces.length ? { surfaces: doc.surfaces } : {}),
+          ...(doc.pools.length ? { pools: doc.pools } : {}),
         }
       : null;
   const key = draft ? JSON.stringify(draft) : null;
@@ -393,7 +406,32 @@ export function SitePlanBuilder({
   const fit = walked?.fit ?? null;
   const others = useMemo(() => (base && fit ? designOnPlan(base, fit).others : []), [base, fit]);
   const pools = useMemo(() => (base && fit ? designOnPlan(base, fit).pools : []), [base, fit]);
-  const poolCover = useMemo(() => pools.flatMap((p) => p.cover), [pools]);
+  // The ground every pool takes — the headset's and the ones built here —
+  // which the surfaces round them are priced without.
+  const deskCover = useMemo(() => doc.pools.flatMap(groundCover), [doc.pools]);
+  const poolCover = useMemo(() => [...pools.flatMap((p) => p.cover), ...deskCover], [pools, deskCover]);
+
+  // Pools are built here before the walk; after it they're the headset's
+  // until the two learn to pass them back and forth.
+  const poolsEditable = designEditable && !walked;
+  const pe = usePoolEditor({
+    pools: doc.pools,
+    apply: (change, merge) => apply((d) => ({ ...d, ...change(d) }), merge),
+    undo: () => dispatch({ type: "undo" }),
+    redo: () => dispatch({ type: "redo" }),
+    canUndo: past.length > 0,
+    canRedo: future.length > 0,
+    say,
+    prices,
+    editable: poolsEditable,
+    selected,
+    onSelect: setSelected,
+    camera: {
+      view: () => sheet.current?.view() ?? null,
+      show: (v) => sheet.current?.show(v),
+      fit: (b) => sheet.current?.fit(b),
+    },
+  });
   // The published design read back through the plan, so "unchanged" means
   // what the Design tab would publish, not a rounding of it.
   const baseline = useMemo(() => {
@@ -941,8 +979,21 @@ export function SitePlanBuilder({
     el.style.visibility = "visible";
   }
 
-  const actions =
-    chosen.length && designEditable ? (
+  const pickedPool = selected && !pe.open ? (doc.pools.find((p) => p.id === selected) ?? null) : null;
+  const actions = pickedPool ? (
+    <PoolActions
+      name={pe.nameOf(pickedPool.id)}
+      shape={poolShapeName(pickedPool)}
+      price={deskPoolPrice(pickedPool, prices)}
+      finished={pickedPool.reached == null}
+      editable={poolsEditable}
+      onOpen={() => pe.openPool(pickedPool.id)}
+      onDelete={() => {
+        apply((d) => ({ ...d, pools: d.pools.filter((q) => q.id !== pickedPool.id) }));
+        setSelected(null);
+      }}
+    />
+  ) : chosen.length && designEditable ? (
       <PlantActions
         key={chosen.map((p) => p.id).join()}
         plants={chosen}
@@ -1098,7 +1149,7 @@ export function SitePlanBuilder({
 
         {/* 2D or 3D, on the Design tab: one spot, centred on the window left
             of the list. */}
-        {layer === "design" && !framing && frame != null && (
+        {layer === "design" && !framing && frame != null && !pe.open && (
           <div className="absolute left-[calc((100%-18rem)/2)] top-3 z-20 -translate-x-1/2">
             <div role="tablist" aria-label="View" className="flex rounded-full border border-rule-strong bg-card/95 p-1 shadow-md">
               {(["plan", "3d"] as const).map((v) => (
@@ -1317,7 +1368,23 @@ export function SitePlanBuilder({
             others={otherPlants}
             pools={pools}
             chrome={layer === "design" ? "design" : "full"}
+            poolArt={(S, ppm, all) => pe.art(S, ppm, all, layer === "site")}
+            poolOver={pe.over}
+            poolInput={layer === "design" && view === "plan" ? pe.input : null}
+            onOpenPool={poolsEditable ? (id) => pe.openPool(id) : undefined}
+            poolHint={layer === "design" ? pe.hint : null}
+            cover={poolCover}
+            quiet={pe.open != null}
           />
+          {pe.cut && layer === "design" && view === "plan" && (
+            <div
+              className={`absolute z-[5] overflow-hidden rounded-[14px] border border-rule bg-card ${
+                pe.open?.tab === 2 ? "inset-3" : "bottom-3 left-3 right-3 h-[176px]"
+              }`}
+            >
+              {pe.cut}
+            </div>
+          )}
           {project3d && (
             <Fade3D key={opened3d} leaving={leaving3d}>
               <Blueprint3D
@@ -1361,7 +1428,7 @@ export function SitePlanBuilder({
               </p>
             </Fade3D>
           )}
-          {layer === "design" && !framing && frame != null && (
+          {layer === "design" && !framing && frame != null && !pe.open && (
             <>
               {!designEditable && !designReadOnly && (
                 <p className="absolute bottom-[112px] left-1/2 z-20 -translate-x-1/2 rounded-md bg-card/95 px-3 py-1.5 text-xs text-muted shadow">
@@ -1388,6 +1455,16 @@ export function SitePlanBuilder({
                 onRedo={() => dispatch({ type: "redo" })}
                 prices={prices}
                 editable={designEditable}
+                onPool={
+                  poolsEditable
+                    ? (pick) => {
+                        onTool("select");
+                        if (pick === "trace") pe.startTracing();
+                        else pe.startPlacing(pick);
+                      }
+                    : undefined
+                }
+                poolsNote={walked ? "Pools are built here before the plan is placed. Once it's placed, build them on the headset." : null}
               />
             </>
           )}
@@ -1465,8 +1542,14 @@ export function SitePlanBuilder({
         </main>
 
         {/* ── Right: what's on the plan ── */}
-        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-rule bg-[color-mix(in_srgb,var(--accent)_4%,var(--card))]">
-          {layer === "design" ? (
+        <aside
+          className={`flex shrink-0 flex-col border-l border-rule bg-[color-mix(in_srgb,var(--accent)_4%,var(--card))] ${
+            layer === "design" && pe.panel ? "w-[360px] overflow-hidden" : "w-72 overflow-y-auto"
+          }`}
+        >
+          {layer === "design" && pe.panel ? (
+            pe.panel
+          ) : layer === "design" ? (
             <>
               {selected && doc.surfaces.some((x) => x.id === selected) && (
                 <Selection
@@ -1483,6 +1566,9 @@ export function SitePlanBuilder({
               <Schedule
                 plants={doc.plants}
                 surfaces={doc.surfaces}
+                pools={doc.pools}
+                poolName={pe.nameOf}
+                onOpenPool={poolsEditable ? (id) => pe.openPool(id) : undefined}
                 others={others.length}
                 prices={prices}
                 poolCover={poolCover}
