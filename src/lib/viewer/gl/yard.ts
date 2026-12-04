@@ -11,6 +11,7 @@
 
 import { earcut, rgba, type Rgba } from "./geom";
 import { MeshBuilder, type Built } from "./mesh";
+import type { SceneBasin } from "../scene";
 
 export type GLYard = {
   /** The ground's outline, and the square its grid is laid over. */
@@ -18,12 +19,14 @@ export type GLYard = {
   boundary: [number, number][];
   features: { kind: string; pts: [number, number][] }[];
   hardscape: { style: string; pts: [number, number][] }[];
-  /** Pools built in the headset: coping, water, treads, hot tubs. */
+  /** Pools: coping, water, treads, hot tubs — flat, or with `basin`, the
+   *  hole and everything in it. */
   pools: {
     stone: [number, number][];
     water: [number, number][];
     ledges: [number, number][][];
     spas: { stone: [number, number][]; water: [number, number][] }[];
+    basin?: SceneBasin;
   }[];
   removals: { x: number; z: number; r: number }[];
 };
@@ -51,7 +54,23 @@ type Part =
   | { k: "fill"; first: number; count: number; depth: boolean }
   | { k: "pattern"; first: number; count: number; pts: [number, number][]; dots: boolean; spacing: number; col: Rgba }
   | { k: "line"; pts: [number, number][]; y: number; closed: boolean; width: number; col: Rgba; dash?: [number, number]; depth: boolean }
-  | { k: "removal"; x: number; z: number; r: number };
+  | { k: "removal"; x: number; z: number; r: number }
+  | Basins;
+
+/** Every pool's basin, drawn together: the holes (and hot tubs' rooms) cut
+ *  in the stencil, what's under the ground through them, what stands over
+ *  it, then the water — first and count, in indices. */
+type Basins = {
+  k: "basin";
+  holes: [number, number];
+  rooms: [number, number];
+  under: [number, number];
+  over: [number, number];
+  water: [number, number];
+  spill: [number, number];
+  tubUnder: [number, number];
+  tubOver: [number, number];
+};
 
 export type YardShapes = {
   built: Built;
@@ -136,6 +155,7 @@ export function buildYard(y: GLYard): YardShapes {
   const outline = (pts: [number, number][], col: Rgba, width: number) =>
     parts.push({ k: "line", pts, y: 0, closed: true, width, col, depth: false });
   for (const pool of y.pools) {
+    if (pool.basin) continue;
     fill(pool.stone, COPING);
     outline(pool.stone, verde(0.4), 1);
     fill(pool.water, WATER_FILL);
@@ -172,6 +192,52 @@ export function buildYard(y: GLYard): YardShapes {
 
   if (y.boundary.length >= 3) parts.push({ k: "line", pts: y.boundary, y: 0, closed: true, width: 1.6, col: verde(0.85), dash: [7, 4], depth: false });
   for (const r of y.removals) parts.push({ k: "removal", ...r });
+
+  // Pools with a basin: in depth, so the house and the plants stand in
+  // front of them or behind as they are; then their edges, inked.
+  const basins = y.pools.flatMap((p) => (p.basin ? [p.basin] : []));
+  if (basins.length) {
+    const fan = (rings: [number, number][][]): [number, number] => {
+      const first = b.tri.length;
+      for (const ring of rings) {
+        const base = b.verts;
+        for (const [x, z] of ring) b.vert(x, 0, z, GROUND, GROUND);
+        for (let i = 1; i < ring.length - 1; i++) b.tri.push(base, base + i, base + i + 1);
+      }
+      return [first, b.tri.length - first];
+    };
+    const holes = fan(basins.flatMap((bs) => bs.holes));
+    const rooms = fan(basins.flatMap((bs) => bs.rooms));
+    const bases = basins.map((bs) => {
+      const base = b.verts;
+      for (let i = 0; i < bs.pos.length / 3; i++) {
+        const col: Rgba = [bs.col[i * 4], bs.col[i * 4 + 1], bs.col[i * 4 + 2], bs.col[i * 4 + 3]];
+        b.vert(bs.pos[i * 3], bs.pos[i * 3 + 1], bs.pos[i * 3 + 2], col, col);
+      }
+      return base;
+    });
+    const range = (key: "under" | "over" | "water" | "spill" | "tubUnder" | "tubOver"): [number, number] => {
+      const first = b.tri.length;
+      basins.forEach((bs, k) => {
+        for (const i of bs[key]) b.tri.push(bases[k] + i);
+      });
+      return [first, b.tri.length - first];
+    };
+    parts.push({
+      k: "basin",
+      holes,
+      rooms,
+      under: range("under"),
+      over: range("over"),
+      water: range("water"),
+      spill: range("spill"),
+      tubUnder: range("tubUnder"),
+      tubOver: range("tubOver"),
+    });
+    for (const bs of basins)
+      for (const l of bs.lines)
+        parts.push({ k: "line", pts: l.pts, y: l.y, closed: l.closed, width: l.strong ? 1.2 : 1, col: verde(l.strong ? 0.5 : 0.35), depth: true });
+  }
 
   // The house, garage and shed: walls and roof in depth, so the plants
   // stand in front of them or behind as they are.
@@ -214,6 +280,7 @@ export type Project = (x: number, y: number, z: number) => [number, number];
 /** One frame of the yard: its outlines as stroke instances, and what to
  *  draw in order. */
 export type YardStep =
+  | Basins
   | { k: "fill"; first: number; count: number; depth: boolean }
   | { k: "pattern"; first: number; count: number; dots: boolean; spacing: number; col: Rgba; box: [number, number, number] }
   | { k: "strokes"; first: number; count: number; depth: boolean };
@@ -221,7 +288,9 @@ export type YardStep =
 export function yardFrame(shapes: YardShapes, P: Project, ftPx: (x: number, z: number, r: number) => number, b: MeshBuilder): YardStep[] {
   const steps: YardStep[] = [];
   for (const p of shapes.parts) {
-    if (p.k === "fill") {
+    if (p.k === "basin") {
+      steps.push(p);
+    } else if (p.k === "fill") {
       steps.push({ k: "fill", first: p.first, count: p.count, depth: p.depth });
     } else if (p.k === "pattern") {
       let [x0, y0, y1] = [1e9, 1e9, -1e9];

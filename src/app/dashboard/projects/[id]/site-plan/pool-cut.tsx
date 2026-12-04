@@ -317,7 +317,7 @@ export function PoolCut({
           {!big && (
             <text
               x={f1(XT(fl.profile === "slope" ? 0.74 : 0.5))}
-              y={f1(Y(shareDepth(fl.profile === "slope" ? 0.74 : 0.5)) - 12)}
+              y={f1(Y(shareDepth(fl.profile === "slope" ? 0.74 : 0.5)) - (middle ? 26 : 12))}
               textAnchor="middle"
               fill="var(--muted, #5c675e)"
               style={{ font: "500 12px var(--font-sans, system-ui)" }}

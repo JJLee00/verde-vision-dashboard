@@ -7,6 +7,8 @@ import type { PlacedPlantJSON, ProjectFileJSON } from "./types";
 import { METERS_TO_FEET } from "./types";
 import { speciesMeta, type SpeciesMeta } from "./catalog";
 import { poolCover, surfaceLabelSpot, surfaceSqFtLessPools, tidyRing } from "@/lib/pools";
+import { poolOf } from "@/lib/pool/parse";
+import { basinOf, type Basin } from "@/lib/pool/basin";
 
 export const YOUNG_FACTOR = 0.45;
 
@@ -26,9 +28,17 @@ export type Instance = {
 
 export type Poly = { pts: [number, number][]; label: string; kind: string };
 
-/** A pool built in the headset, as its blueprint draws it (the `sheet` it's
- *  uploaded with), in the scene's feet. Read-only: the dashboard shows it,
- *  flat on the ground, and has no pool geometry of its own. */
+/** A pool's basin in the scene's feet: its shapes turned north-up, its
+ *  heights in feet (see Basin). */
+export type SceneBasin = Omit<Basin, "holes" | "rooms" | "lines"> & {
+  holes: [number, number][][];
+  rooms: [number, number][][];
+  lines: { pts: [number, number][]; y: number; closed: boolean; strong: boolean }[];
+};
+
+/** A pool, as its blueprint draws it (the `sheet` it's uploaded with), in
+ *  the scene's feet — and, when it carries its recipe (a pool from the
+ *  builder, at the desk or in the headset), the basin 3D builds from it. */
 export type ScenePool = {
   /** The coping's outer edge. */
   stone: [number, number][];
@@ -39,6 +49,7 @@ export type ScenePool = {
   middle: [number, number];
   /** "POOL · 3' 6"–6' DEEP" */
   label: string;
+  basin?: SceneBasin;
 };
 
 export type Scene = {
@@ -77,7 +88,9 @@ function quatYawDeg(x: number, y: number, z: number, w: number) {
   return (Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + z * z)) * 180) / Math.PI;
 }
 
-export function buildScene(project: ProjectFileJSON): Scene {
+/** With `basins`, each pool that carries its recipe is built for 3D too —
+ *  only the 3D view wants that. */
+export function buildScene(project: ProjectFileJSON, { basins: withBasins = false }: { basins?: boolean } = {}): Scene {
   const heading = project.northHeadingDegrees;
   const phi =
     heading == null ? 0 : ((-90 - heading) * Math.PI) / 180; // rotate so north is up
@@ -148,7 +161,30 @@ export function buildScene(project: ProjectFileJSON): Scene {
       };
     });
 
-  // Pools, from the drawing the headset uploads with each.
+  // Pools, from the drawing the headset uploads with each; and the basin,
+  // from the recipe, where it has one.
+  const basinIn = (raw: unknown): { basin?: SceneBasin } => {
+    const recipe = poolOf(raw);
+    const b = typeof recipe === "string" ? null : basinOf(recipe);
+    if (!b) return {};
+    const pos = b.pos.slice();
+    for (let i = 0; i < pos.length; i += 3) {
+      const [x, z] = toPlan(pos[i], pos[i + 2]);
+      pos[i] = x;
+      pos[i + 1] *= METERS_TO_FEET;
+      pos[i + 2] = z;
+    }
+    const plan = (ring: [number, number][]) => ring.map(([x, z]) => toPlan(x, z));
+    return {
+      basin: {
+        ...b,
+        pos,
+        holes: b.holes.map(plan),
+        rooms: b.rooms.map(plan),
+        lines: b.lines.map((l) => ({ ...l, pts: plan(l.pts), y: l.y * METERS_TO_FEET })),
+      },
+    };
+  };
   const ring = (pts: number[][]) => tidyRing(pts.map(([x, z]) => toPlan(x, z)));
   const pools: ScenePool[] = (project.pools ?? []).flatMap((p) => {
     const sheet = p.sheet;
@@ -165,6 +201,7 @@ export function buildScene(project: ProjectFileJSON): Scene {
         })),
         middle: toPlan(sheet.middle[0], sheet.middle[1]),
         label: sheet.label,
+        ...(withBasins ? basinIn(p) : {}),
       },
     ];
   });

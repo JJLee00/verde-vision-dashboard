@@ -1550,7 +1550,54 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       gl.bufferData(gl.ARRAY_BUFFER, sbytes.byteLength ? sbytes : new Uint8Array(SSTRIDE), gl.DYNAMIC_DRAW);
       cornerPointer();
       for (const st of steps) {
-        if (st.k === "fill") {
+        if (st.k === "basin") {
+          bind(fill);
+          gl.bindVertexArray(card.vao);
+          gl.uniform1f(fill.u.uA, 1);
+          const tris = ([first, count]: [number, number]) => count && gl.drawElements(gl.TRIANGLES, count, it, first * ib);
+          // The holes into the stencil, even-odd: the pools' walls in one
+          // bit, hot tubs' rooms in the next (a tub on the edge overlaps).
+          gl.disable(gl.DEPTH_TEST);
+          gl.depthMask(false);
+          gl.clear(gl.STENCIL_BUFFER_BIT);
+          gl.enable(gl.STENCIL_TEST);
+          gl.colorMask(false, false, false, false);
+          gl.stencilFunc(gl.ALWAYS, 0, 0xff);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+          gl.stencilMask(1);
+          tris(st.holes);
+          gl.stencilMask(2);
+          tris(st.rooms);
+          gl.stencilMask(0xff);
+          gl.colorMask(true, true, true, true);
+          // What's under the ground, only down a hole; what's over it, as
+          // it stands. Both in depth.
+          gl.enable(gl.DEPTH_TEST);
+          gl.depthMask(true);
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.stencilFunc(gl.NOTEQUAL, 0, 3);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+          tris(st.under);
+          gl.disable(gl.STENCIL_TEST);
+          tris(st.over);
+          // The water over it all, seen through: the pool's down its hole
+          // but not in a tub's room, a tub's in its room or over the ground.
+          gl.depthMask(false);
+          gl.enable(gl.STENCIL_TEST);
+          gl.stencilFunc(gl.EQUAL, 1, 3);
+          tris(st.water);
+          // A spillway's fall, down the pool's hole wherever it is: the
+          // tub's own walls hide it by depth, not its room.
+          gl.stencilFunc(gl.NOTEQUAL, 0, 1);
+          tris(st.spill);
+          gl.stencilFunc(gl.NOTEQUAL, 0, 2);
+          tris(st.tubUnder);
+          gl.disable(gl.STENCIL_TEST);
+          tris(st.tubOver);
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.disable(gl.DEPTH_TEST);
+          gl.clear(gl.STENCIL_BUFFER_BIT);
+        } else if (st.k === "fill") {
           bind(fill);
           gl.bindVertexArray(card.vao);
           gl.uniform1f(fill.u.uA, 1);

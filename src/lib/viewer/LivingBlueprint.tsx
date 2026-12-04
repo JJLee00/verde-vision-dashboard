@@ -232,7 +232,7 @@ export function LivingBlueprint({
   cameraRef,
   renderer = "webgl",
 }: LivingBlueprintProps) {
-  const scene = useMemo(() => buildScene(project), [project]);
+  const scene = useMemo(() => buildScene(project, { basins: true }), [project]);
   const rail = useMemo(
     () => buildRail(scene, priceOverrides),
     [scene, priceOverrides]
@@ -684,6 +684,7 @@ export function LivingBlueprint({
         water: p.water,
         ledges: p.ledges,
         spas: p.spas.map((sp) => ({ stone: sp.stone, water: sp.water })),
+        basin: p.basin,
       })),
       removals: scene.removals,
     };
