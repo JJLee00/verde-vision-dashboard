@@ -14,7 +14,8 @@
     "gen:plan-symbols": "node scripts/gen-plan-symbols.mjs",
     "check:plan-symbols": "node scripts/gen-plan-symbols.mjs --check",
     "check:blueprint": "node scripts/check-blueprint-parity.mjs",
-    "check:pools": "node scripts/check-pool-parity.mjs"
+    "check:pools": "node scripts/check-pool-parity.mjs",
+    "check:pool-sync": "node scripts/check-pool-sync.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

@@ -9,6 +9,9 @@ import {
 } from "@/lib/versions";
 import { rebuildPlantRows } from "@/lib/estimate-ar-rows";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
+import { poolAwareUpload, poolBlindUpload } from "@/lib/pool/sync";
+import { readPlan } from "@/lib/site-plan/plan";
+import { groundAt } from "@/lib/site-plan/design";
 import { ANCHOR_STEPS } from "@/lib/markers";
 
 /** An ISO-8601 stamp the app sent, or null if it sent nothing usable. */
@@ -41,6 +44,11 @@ function parseStamp(raw: string | null | undefined): Date | null {
  *   headset_plan_at — which site plan the headset holds: the plan's
  *                     blueprint_fetched_at as it was adopted, ISO-8601
  *                     (optional; migration 025)
+ *   pools_sync      — "1" from a headset that takes pools from the desk
+ *                     and took them at the revision its design is based
+ *                     on (Dec 2026). Without it, project_json's pools are
+ *                     merged with the stored ones instead of replacing
+ *                     them — see lib/pool/sync.ts.
  *
  * Those last ones are RECORD fields, which both sides may edit, so they are
  * last-write-wins on the timestamp sent beside them. A sync carrying only
@@ -85,6 +93,8 @@ export async function POST(request: NextRequest) {
   // The revision the app's design is based on. Absent from older builds,
   // which keep the previous last-writer-wins behaviour.
   const baseRevisionRaw = form.get("base_revision")?.toString() || null;
+  // Whether this headset passes pools back and forth with the desk.
+  const poolsSync = form.get("pools_sync")?.toString() === "1";
   const anchorParts: Record<string, FormDataEntryValue | null> = {
     origin: form.get("anchor_origin"),
     first: form.get("anchor_first"),
@@ -310,6 +320,24 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+  }
+
+  // Pools. An upload only speaks for them when it says it syncs them; one
+  // from an older headset knows nothing of the desk's, so it is merged with
+  // the design it replaces rather than deleting them (lib/pool/sync.ts).
+  // After that headset walks the plan into the yard, the plan's pools are
+  // placed here, since it won't place them itself.
+  if (projectJson) {
+    const { data: prior } = await supabase
+      .from("projects")
+      .select("project_json, blueprint_payload")
+      .eq("id", project.id)
+      .maybeSingle();
+    const previous = (prior?.project_json ?? null) as ProjectFileJSON | null;
+    const upload = projectJson as ProjectFileJSON;
+    projectJson = poolsSync
+      ? poolAwareUpload(previous, upload)
+      : poolBlindUpload(previous, upload, readPlan(prior?.blueprint_payload)?.pools ?? [], (p) => groundAt(upload, p));
   }
 
   const updates: Record<string, unknown> = {};

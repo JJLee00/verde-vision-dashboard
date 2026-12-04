@@ -14,6 +14,7 @@ import { gridPrice } from "@/lib/price-book";
 import { STYLES, SURFACE_PRICE_SIZE, surfacePriceKey, surfaceStyle } from "@/lib/surfaces";
 import { poolLines, surfaceSqFtLessPools, tidyRing, type PoolLine } from "@/lib/pools";
 import { poolEstimate } from "@/lib/pool/build";
+import { poolInYard, poolOnPlan, recipeOf, sameRecipe, storedPool } from "@/lib/pool/sync";
 import type { PoolRecipe } from "@/lib/pool/design";
 import type { HardscapeAreaJSON, LocalPoint, PlacedPlantJSON, PoolAreaJSON, ProjectFileJSON } from "@/lib/viewer/types";
 import { localToGeo, type WalkFit } from "./placed";
@@ -138,10 +139,12 @@ export function geoToLocal(fit: WalkFit, [gx, gz]: XZ): XZ {
 }
 
 /**
- * A pool built in the headset, on the plan: drawn from the `sheet` it's
- * uploaded with, never picked or edited here (pools are built in the yard).
- * `cover` is the ground it takes — coping and hot tubs' stone — which the
- * surfaces round it are priced and named without.
+ * A pool in the yard this can't read as a recipe, on the plan: drawn from
+ * the `sheet` it was uploaded with, never picked or edited here. `cover` is
+ * the ground it takes — coping and hot tubs' stone — which the surfaces
+ * round it are priced and named without. Every other pool — built in the
+ * headset or here — comes back as a recipe and is edited like one built
+ * before the walk.
  */
 export type PlanPool = {
   id: string;
@@ -157,6 +160,8 @@ export type PlanPool = {
  * plan plant, back in the plan's frame. A turn in the yard is a turn on the
  * plan less the fit's own turn. Plants the catalog doesn't know (a
  * placeholder, a firm's own) come back in `others`: drawn, kept, not edited.
+ * Pools come back as recipes on the plan; one that can't be read, in
+ * `fixedPools`, drawn from its sheet and kept as it is.
  */
 export function designOnPlan(project: ProjectFileJSON, fit: WalkFit) {
   const plants: PlanPlant[] = [];
@@ -180,7 +185,16 @@ export function designOnPlan(project: ProjectFileJSON, fit: WalkFit) {
       points: a.vertices.map((v) => localToGeo(fit, [v.positionX, v.positionZ])),
     }));
   const geo = (ring: number[][]) => tidyRing(ring.map(([x, z]) => localToGeo(fit, [x, z])));
-  const pools: PlanPool[] = (project.pools ?? []).flatMap((p) => {
+  const pools: PoolRecipe[] = [];
+  const fixedPools: PlanPool[] = [];
+  for (const p of project.pools ?? []) {
+    const r = recipeOf(p);
+    if (r) pools.push(poolOnPlan(r, fit));
+    else fixedPools.push(...fixedPool(p));
+  }
+  return { plants, surfaces, others, pools, fixedPools };
+
+  function fixedPool(p: PoolAreaJSON): PlanPool[] {
     const s = p.sheet;
     if (!s || s.water.length < 3 || s.stone.length < 3) return [];
     return [
@@ -193,8 +207,7 @@ export function designOnPlan(project: ProjectFileJSON, fit: WalkFit) {
         cover: (p.cover ?? []).filter((r) => r.length >= 3).map(geo),
       },
     ];
-  });
-  return { plants, surfaces, others, pools };
+  }
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -262,7 +275,8 @@ export function designFromPlan(
   fit: WalkFit,
   plants: PlanPlant[],
   surfaces: PlanSurface[],
-  others: PlacedPlantJSON[]
+  others: PlacedPlantJSON[],
+  pools: PoolRecipe[]
 ): ProjectFileJSON {
   const before = new Map((base.placements ?? []).map((p) => [p.id, p]));
   const edited = new Map<string, PlacedPlantJSON>();
@@ -340,13 +354,42 @@ export function designFromPlan(
     return { ...(was ?? {}), id: s.id, style: s.style, vertices };
   });
 
-  return { ...base, placements, hardscapeAreas };
+  // A pool left as it was is kept exactly as stored. One changed goes to
+  // the yard whole; a corner that didn't move keeps its measured height,
+  // and the rest start from the ground nearby, for the headset to measure.
+  // One that can't be read was never on the plan, and stays.
+  const poolsBefore = new Map((base.pools ?? []).map((p) => [p.id, p]));
+  const poolOrder = new Map((base.pools ?? []).map((p, i) => [p.id, i]));
+  const unread = (base.pools ?? []).filter((p) => !recipeOf(p));
+  const laid = [...pools]
+    .sort((a, b) => (poolOrder.get(a.id) ?? Infinity) - (poolOrder.get(b.id) ?? Infinity))
+    .map((p) => {
+      const was = poolsBefore.get(p.id);
+      const wasRecipe = was ? recipeOf(was) : null;
+      if (was && wasRecipe && sameRecipe(poolOnPlan(wasRecipe, fit), p)) return was;
+      const yard = poolInYard(p, fit, (q) => groundAt(base, q));
+      const stood = new Map((wasRecipe?.vertices ?? []).map((v) => [v.id, v]));
+      yard.vertices = yard.vertices.map((v) => {
+        const o = stood.get(v.id);
+        if (!o || !near(o.positionX, v.positionX) || !near(o.positionZ, v.positionZ)) return v;
+        const kept = { ...v, positionY: o.positionY };
+        delete kept.heightPending;
+        return o.heightPending ? { ...kept, heightPending: true } : kept;
+      });
+      return { ...storedPool(yard), ...(was?.deskEdit ? { deskEdit: true } : {}) };
+    });
+  const allPools = [...unread, ...laid];
+  const out: ProjectFileJSON = { ...base, placements, hardscapeAreas };
+  delete out.pools;
+  if (allPools.length) out.pools = allPools;
+  return out;
 }
 
 /** Whether two designs differ in what the Design tab edits. */
 export function designChanged(a: ProjectFileJSON, b: ProjectFileJSON): boolean {
   return (
     JSON.stringify(a.placements ?? []) !== JSON.stringify(b.placements ?? []) ||
-    JSON.stringify(a.hardscapeAreas ?? []) !== JSON.stringify(b.hardscapeAreas ?? [])
+    JSON.stringify(a.hardscapeAreas ?? []) !== JSON.stringify(b.hardscapeAreas ?? []) ||
+    JSON.stringify(a.pools ?? []) !== JSON.stringify(b.pools ?? [])
   );
 }

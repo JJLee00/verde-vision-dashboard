@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HardscapeAreaJSON, PlacedPlantJSON, ProjectFileJSON } from "@/lib/viewer/types";
+import { canonical } from "@/lib/canonical";
+import { diffPools, EMPTY_POOLS, type PoolChanges } from "@/lib/pool/sync";
+
+export { canonical };
+export type { PoolChanges };
 
 // Project versions: the design stops being a column that gets overwritten.
 //
@@ -64,6 +69,9 @@ export type ChangeSet = {
    *  and never see an office surface edit, which is the price of keeping
    *  the plant fields where they always were. */
   surfaces?: SurfaceChanges;
+  /** The pools, changed whole (Dec 2026; lib/pool/sync.ts). Sent only to a
+   *  headset that asks for them — one from before has no use for the key. */
+  pools?: PoolChanges;
 };
 
 export const EMPTY_SURFACES: SurfaceChanges = { removed: [], updated: [], added: [] };
@@ -178,9 +186,16 @@ export function diffSurfaces(base: ProjectFileJSON | null, next: ProjectFileJSON
   return { removed, updated, added };
 }
 
-/** Plants and surfaces together: what the headset is sent. */
+/** Plants, surfaces and pools together: what the headset is sent. */
 export function diffDesign(base: ProjectFileJSON | null, next: ProjectFileJSON | null): ChangeSet {
-  return { ...diffPlants(base, next), surfaces: diffSurfaces(base, next) };
+  return { ...diffPlants(base, next), surfaces: diffSurfaces(base, next), pools: diffPools(base, next) };
+}
+
+/** A change set for a headset that doesn't take pools: the same, without. */
+export function withoutPools(changes: ChangeSet): ChangeSet {
+  const out = { ...changes };
+  delete out.pools;
+  return out;
 }
 
 /**
@@ -205,27 +220,19 @@ export function sameDesign(
   return canonical(a) === canonical(b);
 }
 
-function canonical(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  const obj = value as Record<string, unknown>;
-  return `{${Object.keys(obj)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${canonical(obj[k])}`)
-    .join(",")}}`;
-}
-
 export function isEmptyChangeSet(changes: ChangeSet): boolean {
   const s = changes.surfaces ?? EMPTY_SURFACES;
+  const p = changes.pools ?? EMPTY_POOLS;
   return (
     changes.removed.length === 0 &&
     changes.updated.length === 0 &&
     changes.added.length === 0 &&
     s.removed.length === 0 &&
     s.updated.length === 0 &&
-    s.added.length === 0
+    s.added.length === 0 &&
+    p.removed.length === 0 &&
+    p.updated.length === 0 &&
+    p.added.length === 0
   );
 }
 
@@ -254,6 +261,11 @@ export function summarize(changes: ChangeSet): string {
   if (s.added.length) parts.push(`${plural(s.added.length, "surface")} added`);
   if (s.updated.length) parts.push(`${plural(s.updated.length, "surface")} changed`);
   if (s.removed.length) parts.push(`${plural(s.removed.length, "surface")} removed`);
+
+  const p = changes.pools ?? EMPTY_POOLS;
+  if (p.added.length) parts.push(`${plural(p.added.length, "pool")} added`);
+  if (p.updated.length) parts.push(`${plural(p.updated.length, "pool")} changed`);
+  if (p.removed.length) parts.push(`${plural(p.removed.length, "pool")} removed`);
 
   return parts.length ? parts.join(", ") : "No changes";
 }

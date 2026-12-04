@@ -4,6 +4,10 @@
 
 import type { LocalPoint, ProjectFileJSON } from "@/lib/viewer/types";
 import { designFromPlan, geoToLocal } from "./design";
+import { addFeature, readied } from "@/lib/pool/edit";
+import { placed } from "@/lib/pool/shapes";
+import { poolInYard, storedPool } from "@/lib/pool/sync";
+import type { PoolRecipe } from "@/lib/pool/design";
 import { boundaryOutline, finishPlan, outlineOf, type PlanPlant, type SitePlan, type XZ } from "./plan";
 
 const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
@@ -141,7 +145,13 @@ export function fixtureWalked(): { plan: SitePlan; project: ProjectFileJSON } {
       placedAt: "2026-11-12T17:30:00Z",
     },
   };
-  const designed = designFromPlan(base, fit, plan.plants ?? [], plan.surfaces ?? [], []);
+  const designed = designFromPlan(base, fit, plan.plants ?? [], plan.surfaces ?? [], [], plan.pools ?? []);
+  // And a pool built in the headset, in the traced pool's place, finished.
+  let built: PoolRecipe = readied(placed("rectangle", [-2.5, 15], 0, 0, [9.6, 4.6], pid(70)));
+  delete built.reached;
+  const steps = addFeature(built, "steps", "straight");
+  if ("pool" in steps && steps.pool) built = steps.pool;
+  const inYard = poolInYard(built, fit, () => 0);
   // Measured by the headset since: nothing waits on a height.
   const project: ProjectFileJSON = {
     ...designed,
@@ -150,6 +160,7 @@ export function fixtureWalked(): { plan: SitePlan; project: ProjectFileJSON } {
       ...a,
       vertices: a.vertices.map((v) => ({ ...v, positionY: 0, heightPending: undefined })),
     })),
+    pools: [storedPool({ ...inYard, vertices: inYard.vertices.map((v) => ({ ...v, heightPending: undefined })) })],
   };
   return { plan, project };
 }

@@ -11,6 +11,7 @@ import {
   type HeadsetSurface,
 } from "@/lib/site-plan/plan";
 import { ANCHOR_STEPS } from "@/lib/markers";
+import type { PoolRecipe } from "@/lib/pool/design";
 
 /**
  * `anchor_notes` as the headset reads it — text and a timestamp per step,
@@ -155,6 +156,7 @@ export async function GET(request: NextRequest) {
       features: HeadsetFeature[] | null;
       plants: HeadsetPlant[] | null;
       surfaces: HeadsetSurface[] | null;
+      pools: PoolRecipe[] | null;
       fetchedAt: string | null;
       orthoPath: string | null;
     }
@@ -175,6 +177,7 @@ export async function GET(request: NextRequest) {
       features: plan ? headsetFeatures(plan) : null,
       plants: plan ? headsetPlants(plan) : null,
       surfaces: plan ? headsetSurfaces(plan) : null,
+      pools: plan?.pools?.length ? plan.pools : null,
       // Normalised to millisecond ISO-8601: the headset compares it with its
       // own copy's date, and Postgres's microsecond form is not one Foundation
       // parses reliably.
@@ -336,7 +339,9 @@ export async function GET(request: NextRequest) {
       // `features` is every shape on a site plan, main house first; headsets
       // that predate it ignore the key and walk `candidate` as before.
       // `plants` and `surfaces` are the design drawn on the plan before the
-      // walk (Nov 2026), in the same frame; the walk places them too.
+      // walk (Nov 2026), in the same frame; the walk places them too. So are
+      // `pools` (Dec 2026): each a whole recipe, as the headset saves a
+      // PoolArea, in the plan's frame.
       blueprint: (() => {
         const outline = outlines.get(p.id);
         if (!outline) return null;
@@ -346,6 +351,7 @@ export async function GET(request: NextRequest) {
           features: outline.features,
           plants: outline.plants,
           surfaces: outline.surfaces,
+          pools: outline.pools,
           fetched_at: outline.fetchedAt,
           ortho_url: orthoUrls[p.id] ?? null,
         };

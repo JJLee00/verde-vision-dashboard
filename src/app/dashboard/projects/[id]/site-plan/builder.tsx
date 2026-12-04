@@ -157,15 +157,13 @@ const docOf = (plan: SitePlan | null): Doc => ({
 export type Walked = { project: ProjectFileJSON; fit: WalkFit };
 
 /** The doc to start from. After the walk the design comes from the
- *  project, not the plan — the plan's own plants were placed by the walk
- *  and have lived in the project since. */
+ *  project, not the plan — the plan's own plants and pools were placed by
+ *  the walk and have lived in the project since, with the headset's. */
 function startOf(initial: SitePlan | null, walked: Walked | null): Doc {
   const doc = docOf(initial);
   if (!walked) return doc;
-  const { plants, surfaces } = designOnPlan(walked.project, walked.fit);
-  // Pools built here before the walk aren't placed by it yet: the headset's
-  // own pools are what's in the yard (drawn from the project).
-  return { ...doc, plants, surfaces, pools: [] };
+  const { plants, surfaces, pools } = designOnPlan(walked.project, walked.fit);
+  return { ...doc, plants, surfaces, pools };
 }
 
 /** A placement the catalog can't name, drawn on the plan where it stands. */
@@ -405,15 +403,16 @@ export function SitePlanBuilder({
   const [base, setBase] = useState<ProjectFileJSON | null>(walked?.project ?? null);
   const fit = walked?.fit ?? null;
   const others = useMemo(() => (base && fit ? designOnPlan(base, fit).others : []), [base, fit]);
-  const pools = useMemo(() => (base && fit ? designOnPlan(base, fit).pools : []), [base, fit]);
-  // The ground every pool takes — the headset's and the ones built here —
-  // which the surfaces round them are priced without.
+  // Pools in the yard that can't be read as recipes: drawn, never edited.
+  const fixedPools = useMemo(() => (base && fit ? designOnPlan(base, fit).fixedPools : []), [base, fit]);
+  // The ground every pool takes, which the surfaces round them are priced
+  // without.
   const deskCover = useMemo(() => doc.pools.flatMap(groundCover), [doc.pools]);
-  const poolCover = useMemo(() => [...pools.flatMap((p) => p.cover), ...deskCover], [pools, deskCover]);
+  const poolCover = useMemo(() => [...fixedPools.flatMap((p) => p.cover), ...deskCover], [fixedPools, deskCover]);
 
-  // Pools are built here before the walk; after it they're the headset's
-  // until the two learn to pass them back and forth.
-  const poolsEditable = designEditable && !walked;
+  // Before the walk, pools are the plan's; after it, the yard's — built
+  // here or in the headset, published like any other change.
+  const poolsEditable = designEditable;
   const pe = usePoolEditor({
     pools: doc.pools,
     apply: (change, merge) => apply((d) => ({ ...d, ...change(d) }), merge),
@@ -437,11 +436,11 @@ export function SitePlanBuilder({
   const baseline = useMemo(() => {
     if (!base || !fit) return null;
     const d = designOnPlan(base, fit);
-    return designFromPlan(base, fit, d.plants, d.surfaces, d.others);
+    return designFromPlan(base, fit, d.plants, d.surfaces, d.others, d.pools);
   }, [base, fit]);
   const staged = useMemo(
-    () => (base && fit ? designFromPlan(base, fit, doc.plants, doc.surfaces, others) : null),
-    [base, fit, doc.plants, doc.surfaces, others]
+    () => (base && fit ? designFromPlan(base, fit, doc.plants, doc.surfaces, others, doc.pools) : null),
+    [base, fit, doc.plants, doc.surfaces, others, doc.pools]
   );
   const unpublished = baseline != null && staged != null && designChanged(baseline, staged);
   const changes = unpublished ? summarize(diffDesign(base, staged)) : null;
@@ -458,14 +457,15 @@ export function SitePlanBuilder({
         );
     setPublishing(false);
     if (!result.ok) return say(`Not published: ${result.error}`);
-    setBase(staged);
+    // What the server published: the pools stamped as the desk's.
+    setBase("design" in result ? result.design : staged);
     setPublished(fixture ? "Sample — nothing was published" : `Published as revision ${result.revision}`);
   }
 
   function discard() {
     if (!base || !fit) return;
-    const { plants, surfaces } = designOnPlan(base, fit);
-    apply((d) => ({ ...d, plants, surfaces }));
+    const { plants, surfaces, pools } = designOnPlan(base, fit);
+    apply((d) => ({ ...d, plants, surfaces, pools }));
     setSelected(null);
   }
 
@@ -1366,7 +1366,7 @@ export function SitePlanBuilder({
             layer={layer}
             placing={placing}
             others={otherPlants}
-            pools={pools}
+            pools={fixedPools}
             chrome={layer === "design" ? "design" : "full"}
             poolArt={(S, ppm, all) => pe.art(S, ppm, all, layer === "site")}
             poolOver={pe.over}
@@ -1464,7 +1464,7 @@ export function SitePlanBuilder({
                       }
                     : undefined
                 }
-                poolsNote={walked ? "Pools are built here before the plan is placed. Once it's placed, build them on the headset." : null}
+                poolsNote={null}
               />
             </>
           )}

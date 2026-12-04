@@ -107,6 +107,14 @@ function mapped(pool: PoolRecipe, f: (p: XZ) => XZ): PoolRecipe {
 
 export const moved = (pool: PoolRecipe, d: XZ) => mapped(pool, (p) => add(p, d));
 
+/** Carried whole through a rigid move — every point, and everything standing
+ *  on its wall, through `f`, which turns the plan by `a` — as the walk's fit
+ *  carries a pool between the plan and the yard. */
+export const carried = (pool: PoolRecipe, f: (p: XZ) => XZ, a: number): PoolRecipe => ({
+  ...mapped(pool, f),
+  turn: (pool.turn ?? 0) + a,
+});
+
 /** Lifted or lowered whole. The ground it was set down on goes with it. */
 export const raised = (pool: PoolRecipe, h: number): PoolRecipe => ({
   ...pool,

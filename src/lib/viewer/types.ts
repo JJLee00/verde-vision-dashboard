@@ -86,6 +86,10 @@ export type PoolAreaJSON = {
   // metres: the coping's outer edge, the water, each step/bench/baja tread,
   // each hot tub's stone and water, and its name ("POOL · 3' 6"–6' DEEP").
   sheet?: PoolSheetJSON | null;
+  // Changed at the desk since a headset that passes pools back and forth
+  // last sent it (lib/pool/sync.ts). The headset never reads or writes it:
+  // its copy coming back without it is what clears it.
+  deskEdit?: boolean | null;
 };
 
 export type PoolSheetJSON = {
@@ -115,6 +119,10 @@ export type ProjectFileJSON = {
   featurePolygons?: FeaturePolygonJSON[] | null;
   hardscapeAreas?: HardscapeAreaJSON[] | null;
   pools?: PoolAreaJSON[] | null;
+  // Kept by the dashboard, never the headset (lib/pool/sync.ts): pools
+  // deleted at the desk, so a headset that hasn't heard never brings one
+  // back.
+  poolsRemoved?: string[] | null;
   removalMarkers?: RemovalMarkerJSON[] | null;
   // Registered alignment plates (MarkerRegistration in the app): "A" … "F",
   // at a local [x, y, z]. The blueprint marks where each one is mounted.
@@ -143,6 +151,10 @@ export type ProjectFileJSON = {
     padHeight?: number | null;
     houseFeatureID?: string | null;
     boundaryPointIDs?: string[] | null;
+    // The plan's pools the walk dug (Dec 2026). Present, even empty, from a
+    // headset that digs them itself; absent from an older one, whose plan
+    // pools the dashboard digs for it (lib/pool/sync.ts).
+    poolIDs?: string[] | null;
     placedAt?: string | number | null;
   } | null;
 };

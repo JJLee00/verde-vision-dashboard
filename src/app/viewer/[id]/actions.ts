@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { currentPublishedVersion, diffDesign, summarize } from "@/lib/versions";
 import { rebuildPlantRows } from "@/lib/estimate-ar-rows";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
+import { stampDeskPools } from "@/lib/pool/sync";
 
 // Publishing a design revision.
 //
@@ -14,11 +15,12 @@ import type { ProjectFileJSON } from "@/lib/viewer/types";
 // from the new design, and the total is recomputed. Half of that landing
 // would leave a client looking at a bid that doesn't match the plan.
 
-type Result = { ok: true; revision: number } | { ok: false; error: string };
+/** `design` is what was published: the design sent, its pools stamped. */
+type Result = { ok: true; revision: number; design: ProjectFileJSON } | { ok: false; error: string };
 
 export async function publishRevision(
   projectId: string,
-  design: ProjectFileJSON
+  staged: ProjectFileJSON
 ): Promise<Result> {
   const supabase = await createClient();
   const {
@@ -29,13 +31,18 @@ export async function publishRevision(
 
   const { data: project, error: projectError } = await supabase
     .from("projects")
-    .select("id, org_id")
+    .select("id, org_id, project_json")
     .eq("id", projectId)
     .single();
   if (projectError || !project) return { ok: false, error: "Project not found" };
 
   const previous = await currentPublishedVersion(supabase, projectId);
-  const summary = summarize(diffDesign(previous?.project_json ?? null, design));
+  const before = (previous?.project_json ?? project.project_json ?? null) as ProjectFileJSON | null;
+  // Pools added or changed here are marked as the desk's, and pools taken
+  // away remembered, so a headset that can't take pools from the desk
+  // neither undoes the one nor brings back the other (lib/pool/sync.ts).
+  const design = stampDeskPools(before, staged);
+  const summary = summarize(diffDesign(before, design));
 
   // The revision is assigned HERE, not when the draft was created. A headset
   // sync may have published while the draft sat open, and a revision that
@@ -98,6 +105,6 @@ export async function publishRevision(
 
   revalidatePath(`/viewer/${projectId}`);
   revalidatePath(`/dashboard/projects/${projectId}`);
-  return { ok: true, revision: version.revision };
+  return { ok: true, revision: version.revision, design };
 }
 
