@@ -31,6 +31,7 @@ export type GLView = {
 export type GLLayer = {
   /** What the browser draws WebGL with: a graphics card, or software. */
   gpu: string;
+  readonly materialRevision: number;
   resize(W: number, H: number, dpr: number): void;
   /** False when it can't (the context was lost): the canvas draws it all. */
   draw(view: GLView, yard: GLYard, plants: GLPlant[], bodyA: number): boolean;
@@ -77,6 +78,8 @@ layout(location = 4) in float aD;
 layout(location = 5) in vec3 aAt;
 layout(location = 6) in vec3 aK;
 out vec4 vC;
+out highp vec3 vStone;
+uniform bool uYard;
 ${SCREEN}
 void main() {
   if (uCull > 1.5 ? dot(aN.xyz, -uFw) - aD <= 0.0 : uCull > 0.5 && dot(aN.xyz, uEye) - aD < 0.0) {
@@ -84,6 +87,8 @@ void main() {
     vC = vec4(0.0);
     return;
   }
+  // The yard does not use local plant coordinates or the selection colour.
+  vStone = uYard && abs(aG.a-1.0/255.0)<0.0001 ? aAt : vec3(0.0);
   vec4 c = uM * vec4(aP, 1.0);
   // Its depth as the rasterizer would have it: taken straight, so a face
   // in paint order lies at one depth to the bit, and what's drawn on it
@@ -102,6 +107,34 @@ void main() {
   }
   gl_Position = c;
   vC = uLine.a > 0.0 ? uLine : (uGold > 0.5 ? aG : aC);
+}`;
+
+const STONE_FS = `#version 300 es
+precision highp float;
+uniform float uA;
+uniform sampler2D uIvory, uSilver, uIvoryDeck, uSilverDeck;
+in vec3 vStone;
+in vec4 vC;
+out vec4 o;
+void main() {
+  vec3 rgb = vC.rgb;
+  if (vStone.z > 0.5) {
+    vec2 uv = vStone.xy;
+    if (vStone.z < 2.5) {
+      float block = floor(uv.x / .61);
+      float edge = abs(fract(uv.x / .61 + .5)-.5)*.61;
+      float aa = max(.001,fwidth(uv.x));
+      vec2 grain = uv/1.5 + fract(block*vec2(.618,.388));
+      vec2 dx=dFdx(uv)/1.5, dy=dFdy(uv)/1.5;
+      rgb = vStone.z < 1.5 ? textureGrad(uIvory,grain,dx,dy).rgb : textureGrad(uSilver,grain,dx,dy).rgb;
+      rgb *= vC.r / (vStone.z < 1.5 ? 234.0/255.0 : 189.0/255.0);
+      rgb *= 1.0 - .4*(1.0-smoothstep(.001,.002+aa,edge))*min(1.,.006/aa);
+    } else {
+      rgb = vStone.z < 3.5 ? texture(uIvoryDeck,uv).rgb : texture(uSilverDeck,uv).rgb;
+    }
+  }
+  float a = vC.a * uA;
+  o = vec4(rgb*a,a);
 }`;
 
 const FILL_FS = `#version 300 es
@@ -1028,7 +1061,19 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
     for (const n of names) u[n] = gl.getUniformLocation(p, n);
     return { p, u };
   };
-  const fill = program(FILL_VS, FILL_FS, ["uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA"]);
+  let disposed = false, materialRevision = 0;
+  const maps = ["ivory","silver","ivory_deck","silver_deck"];
+  const samplers = ["uIvory","uSilver","uIvoryDeck","uSilverDeck"];
+  const textures = maps.map((key,i)=>{
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0+i);
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    const pixel = i%2 ? [189,186,181,255] : [234,214,181,255];
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixel));
+    return {texture,key,started:false};
+  });
+  gl.activeTexture(gl.TEXTURE0);
+  const fill = program(FILL_VS, STONE_FS, [...samplers,"uYard","uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA"]);
   const stroke = program(STROKE_VS, STROKE_FS, [
     "uM",
     "uView",
@@ -1509,6 +1554,24 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
         if (yardShapes?.key === key) yardShapes.src = yard;
         else {
           if (yardShapes) free(yardShapes.card);
+          for (const [i,map] of textures.entries()) {
+            if (map.started) continue;
+            const used = i<2 ? yard.pools.some(p=>p.basin?.stoneID===map.key)
+              : yard.hardscape.some(h=>h.stoneID===maps[i-2]);
+            if (!used) continue;
+            map.started=true;
+            const image=new Image();
+            image.onload=()=>{
+              if (disposed) return;
+              gl.activeTexture(gl.TEXTURE0+i);
+              gl.bindTexture(gl.TEXTURE_2D,map.texture);
+              gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+              gl.generateMipmap(gl.TEXTURE_2D);
+              gl.activeTexture(gl.TEXTURE0);
+              materialRevision++;
+            };
+            image.src="/materials/"+map.key+".webp";
+          }
           const shapes = buildYard(yard);
           yardShapes = { src: yard, key, shapes, card: upload(shapes.built) };
         }
@@ -1518,6 +1581,8 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       const it = card.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
       bind(fill);
       gl.bindVertexArray(card.vao);
+      gl.uniform1i(fill.u.uYard,1);
+      samplers.forEach((name,i)=>gl.uniform1i(fill.u[name],i));
       gl.uniform1f(fill.u.uCull, 0);
       gl.uniform1f(fill.u.uGold, 0);
       gl.uniform4f(fill.u.uLine, 0, 0, 0, 0);
@@ -1633,6 +1698,8 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
         }
       }
 
+      bind(fill);
+      gl.uniform1i(fill.u.uYard,0);
       /* the plants, far first */
       for (const m of plants.values()) m.used = false;
       gl.enable(gl.DEPTH_TEST);
@@ -1928,7 +1995,10 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       gl.bindVertexArray(null);
       return true;
     },
+    get materialRevision() { return materialRevision; },
     dispose() {
+      disposed=true;
+      for (const map of textures) gl.deleteTexture(map.texture);
       cv.removeEventListener("webglcontextlost", onLost);
       for (const m of plants.values()) free(m);
       plants.clear();

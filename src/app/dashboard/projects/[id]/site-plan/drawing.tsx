@@ -593,6 +593,11 @@ export function PoolArt({ pool, S, dim = false }: { pool: Omit<PlanPool, "id" | 
 
 /** A swatch of a surface's pattern, for the catalog and the list. */
 export function SurfaceSwatch({ style, size = 18 }: { style: string; size?: number }) {
+  const key = surfaceCase(style);
+  if (["paver","travertine","flagstone","turf","sierra"].includes(key)) {
+    return <span aria-hidden className="inline-block shrink-0 rounded-md border border-rule bg-cover bg-center"
+      style={{width:size,height:size,backgroundImage:`url(/materials/surface_${key}.webp)`}} />;
+  }
   const ink = surfaceInk(style);
   return (
     <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden className="shrink-0">

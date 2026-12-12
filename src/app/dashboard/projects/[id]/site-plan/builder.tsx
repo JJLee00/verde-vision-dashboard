@@ -50,6 +50,7 @@ import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./ad
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
 import { deskPoolPrice } from "@/lib/site-plan/design";
+import { stoneOf } from "@/lib/pool/design";
 import { usePoolEditor } from "./pool-editor";
 import { PoolActions, poolShapeName } from "./pool-panel";
 import { InventoryBar, keepSlots, savedSlots, seedSlots, SLOT_COUNT, type Slot } from "./inventory-bar";
@@ -425,6 +426,7 @@ export function SitePlanBuilder({
     editable: poolsEditable,
     selected,
     onSelect: setSelected,
+    returnToPlan: () => { setView("plan"); setLeaving3d(false); },
     camera: {
       view: () => sheet.current?.view() ?? null,
       show: (v) => sheet.current?.show(v),
@@ -860,9 +862,16 @@ export function SitePlanBuilder({
 
   /* ── The 3D view: the design as the headset will build it ── */
 
+  const [panelHidden,setPanelHidden] = useState(false);
+  const previewID = pe.open?.tab === 4 ? pe.open.id : null;
   const project3d = useMemo(
-    () => (view !== "3d" && !leaving3d ? null : (staged ?? sheetDesign(null, doc, projectName))),
-    [view, leaving3d, staged, doc, projectName]
+    () => {
+      if (view !== "3d" && !leaving3d) return null;
+      const yard = staged ?? sheetDesign(null, doc, projectName);
+      if (!yard || !previewID) return yard;
+      return {...yard, pools:yard.pools?.map(p=>p.id===previewID ? {...p,reached:null} : p)};
+    },
+    [view, leaving3d, staged, doc, projectName, previewID]
   );
 
   const status = walked
@@ -1149,8 +1158,8 @@ export function SitePlanBuilder({
 
         {/* 2D or 3D, on the Design tab: one spot, centred on the window left
             of the list. */}
-        {layer === "design" && !framing && frame != null && !pe.open && (
-          <div className="absolute left-[calc((100%-18rem)/2)] top-3 z-20 -translate-x-1/2">
+        {layer === "design" && !framing && frame != null && (!pe.open || previewID || view==="3d") && (
+          <div className={`absolute top-3 z-20 -translate-x-1/2 ${pe.open && panelHidden ? "left-1/2":"left-[calc((100%-18rem)/2)]"}`}>
             <div role="tablist" aria-label="View" className="flex rounded-full border border-rule-strong bg-card/95 p-1 shadow-md">
               {(["plan", "3d"] as const).map((v) => (
                 <button
@@ -1396,7 +1405,7 @@ export function SitePlanBuilder({
                 showPrices={false}
                 embed
                 interactive
-                editing={layer === "design"}
+                editing={layer === "design" && !pe.open}
                 selectedId={chosen.length === 1 ? chosen[0].id : null}
                 selectedIds={chosen.length > 1 ? chosen.map((p) => p.id) : undefined}
                 onSelectInstance={(id, add) => {
@@ -1408,7 +1417,7 @@ export function SitePlanBuilder({
                   }
                   setSelected(id && doc.plants.some((q) => q.id === id) ? id : null);
                 }}
-                designer={designer3d}
+                designer={pe.open ? undefined : designer3d}
               />
               <div
                 ref={anchorRef}
@@ -1541,10 +1550,12 @@ export function SitePlanBuilder({
           )}
         </main>
 
+        {layer==="design" && pe.panel && <button type="button" className="w-7 shrink-0 border-l border-rule bg-card text-accent hover:bg-card-hover"
+          aria-expanded={!panelHidden} aria-label={panelHidden?"Show pool settings":"Hide pool settings"} onClick={()=>setPanelHidden(v=>!v)}>{panelHidden?"‹":"›"}</button>}
         {/* ── Right: what's on the plan ── */}
         <aside
           className={`flex shrink-0 flex-col border-l border-rule bg-[color-mix(in_srgb,var(--accent)_4%,var(--card))] ${
-            layer === "design" && pe.panel ? "w-[360px] overflow-hidden" : "w-72 overflow-y-auto"
+            layer === "design" && pe.panel ? (panelHidden?"hidden":"w-[min(360px,45vw)] overflow-hidden") : "w-72 overflow-y-auto"
           }`}
         >
           {layer === "design" && pe.panel ? (
@@ -1834,7 +1845,7 @@ function Selection({
               Material
               <select
                 value={sf.style}
-                onChange={(e) => updateSurface((x) => ({ ...x, style: e.target.value }))}
+                onChange={(e) => updateSurface((x) => ({ ...x, style: e.target.value, stoneID: undefined }))}
                 className="mt-1 block w-full rounded-lg border border-rule-strong bg-card-hover px-2 py-1.5 text-sm font-normal text-ink"
               >
                 {materials.map((m) => (
@@ -1845,6 +1856,13 @@ function Selection({
               </select>
             </label>
           )}
+          {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneOf(p.finish)))).map(id=>id && (
+            <button type="button" key={id} className="flex w-full items-center gap-2 rounded-xl border border-rule p-2 text-left text-xs hover:border-accent"
+              onClick={()=>updateSurface(x=>({...x,style:"Travertine",stoneID:id}))}>
+              <span className="h-12 w-16 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/${id}_deck.webp)`}}/>
+              <span>{sf.stoneID===id?"Matched":"Match pool coping"} · {id==="ivory"?"Ivory":"Silver"}</span>
+            </button>
+          ))}
           {f?.type === "Other" && (
             <label className="block text-xs font-semibold text-muted">
               Name

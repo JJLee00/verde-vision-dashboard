@@ -58,7 +58,7 @@ export type Scene = {
   features: Poly[];
   /** sqFt is less any pool in it, as it's priced; labelAt, when set, is
    *  where its name goes clear of a pool standing at its middle. */
-  hardscape: (Poly & { sqFt: number; style: string; labelAt?: [number, number] })[];
+  hardscape: (Poly & { sqFt: number; style: string; stoneID?: string; labelAt?: [number, number] })[];
   pools: ScenePool[];
   removals: { x: number; z: number; r: number }[];
   center: [number, number];
@@ -155,7 +155,7 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
         pts,
         label,
         kind: h.style,
-        style: h.style,
+        style: h.style, stoneID: h.style==="Travertine"?h.stoneID:undefined,
         sqFt: surfaceSqFtLessPools(h.vertices, cover) ?? Math.abs(sum) / 2,
         ...(spot ? { labelAt: toPlan(spot[0], spot[1]) } : {}),
       };

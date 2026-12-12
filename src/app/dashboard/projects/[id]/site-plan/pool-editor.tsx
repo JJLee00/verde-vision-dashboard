@@ -83,6 +83,7 @@ export function usePoolEditor({
   editable,
   selected,
   onSelect,
+  returnToPlan,
   camera,
 }: {
   pools: PoolRecipe[];
@@ -97,6 +98,7 @@ export function usePoolEditor({
   /** What's picked on the Design tab, a pool among them. */
   selected: string | null;
   onSelect: (id: string | null) => void;
+  returnToPlan: () => void;
   /** The sheet's view, to frame the pool while it's built. */
   camera: { view(): View | null; show(v: View): void; fit(box: PlanFrame): void } | null;
 }) {
@@ -199,6 +201,7 @@ export function usePoolEditor({
 
   function setTab(tab: PoolStep) {
     if (!open) return;
+    if (tab !== 4) returnToPlan();
     setOpen({ ...open, tab });
     setArm(null);
     setCorner(null);

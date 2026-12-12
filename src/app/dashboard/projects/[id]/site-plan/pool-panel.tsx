@@ -8,6 +8,7 @@
 import { useState } from "react";
 import {
   BORDER_RANGE,
+  stoneOf,
   FEATURE_KINDS,
   FLOOR_RANGE,
   INCH,
@@ -332,6 +333,10 @@ function FeaturesTab({
   const placement = PoolPlacement.make(pool);
   const features = pool.features ?? [];
   const f = features.find((g) => g.id === feature) ?? null;
+  if (f && placement) return <>
+    <button type="button" className="mt-3 py-2 text-sm font-semibold text-accent" onClick={()=>onFeature(null)}>‹ All features</button>
+    <FeatureDials pool={pool} f={f} placement={placement} edit={edit} onRemoved={() => onFeature(null)} />
+  </>;
   return (
     <>
       <Label>Add a feature</Label>
@@ -416,7 +421,7 @@ function FeaturesTab({
           </div>
         ))
       )}
-      {f && placement && <FeatureDials pool={pool} f={f} placement={placement} edit={edit} onRemoved={() => onFeature(null)} />}
+
     </>
   );
 }
@@ -552,21 +557,33 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
   const fin = pool.finish;
   const set = (change: Parameters<typeof finished>[1]) => edit((p) => finished(p, change));
   const width = fin?.borderWidth ?? 12 * INCH;
+  const [part,setPart] = useState<"Interior" | "Waterline tile" | "Coping" | null>(null);
+  const stone = stoneOf(fin);
+  const cards = [
+    ["Interior", PEBBLES[fin?.pebble ?? "blueGrey"][0], "pebble_"+(fin?.pebble ?? "blueGrey")],
+    ["Waterline tile", TILES[fin?.tile ?? "cobalt"][0], "tile_"+(fin?.tile ?? "cobalt")],
+    ["Coping", stone ? (stone==="ivory"?"Ivory":"Silver")+" travertine" : BORDERS[fin?.border ?? "travertine"][0]+(fin?.copingID?" (legacy preview)":""), stone ? "coping_"+stone : "surface_travertine"]
+  ] as const;
   return (
     <>
-      <Label>Pebble</Label>
-      <Swatches<Pebble> table={PEBBLES} value={fin?.pebble ?? "blueGrey"} onChange={(v) => set((f) => ({ ...f, pebble: v }))} />
-      <p className="mt-2 text-[12.5px] text-muted">One water: how blue or dark it reads comes from the pebble under it.</p>
-      <Label>Waterline tile</Label>
-      <Swatches<Tile> table={TILES} value={fin?.tile ?? "cobalt"} onChange={(v) => set((f) => ({ ...f, tile: v }))} />
-      <Label>Border</Label>
-      <Swatches<Border> table={BORDERS} value={fin?.border ?? "travertine"} onChange={(v) => set((f) => ({ ...f, border: v }))} />
-      <DialRow
-        title="Border width"
-        value={inches(width)}
-        less={width > BORDER_RANGE[0] + 0.001 ? () => set((f) => borderPressed(f, -1)) : null}
-        more={width < BORDER_RANGE[1] - 0.001 ? () => set((f) => borderPressed(f, 1)) : null}
-      />
+      {part && <button type="button" onClick={()=>setPart(null)} className="mt-3 py-2 text-sm font-semibold text-accent">‹ Finish</button>}
+      <div className={part ? "grid grid-cols-3 gap-1" : "mt-4 grid gap-3"}>
+        {cards.map(([key,title,img])=>(
+          <button type="button" key={key} onClick={()=>setPart(key)} aria-pressed={part===key}
+            className={`overflow-hidden rounded-xl border bg-card text-xs font-semibold ${part===key?"border-accent ring-1 ring-accent":"border-rule hover:border-accent"} ${part?"pb-2":"flex items-center gap-3 p-2 text-left"}`}>
+            <span className={`block rounded-lg bg-cover bg-center ${part?"mb-2 h-10":"h-20 w-24"}`} style={{backgroundImage:`url(/materials/${img}.webp)`}}/>
+            <span className="flex-1">{key}{!part && <span className="mt-1 block font-normal text-muted">{title}</span>}</span>
+            {!part && <span className="pr-2 text-xl">›</span>}
+          </button>
+        ))}
+      </div>
+      {part==="Interior" && <>
+        <Label>Pool interior</Label>
+        <Swatches<Pebble> table={PEBBLES} value={fin?.pebble ?? "blueGrey"} onChange={(v) => set((f) => ({ ...f, pebble: v }))} />
+      </>}
+      {part==="Waterline tile" && <>
+        <Label>Waterline tile</Label>
+        <Swatches<Tile> table={TILES} value={fin?.tile ?? "cobalt"} onChange={(v) => set((f) => ({ ...f, tile: v }))} />
       <label className="mt-3.5 flex items-center gap-2 text-[13px]">
         <input
           type="checkbox"
@@ -576,6 +593,32 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
         />
         Tile the step edges
       </label>
+      </>}
+      {part==="Coping" && <>
+        <Label>Travertine</Label>
+        <div className="grid grid-cols-2 gap-2">
+          {(["ivory","silver"] as const).map(id=><button type="button" key={id} aria-pressed={stone===id}
+            onClick={()=>set(f=>({...f,materialVersion:1,copingID:id,border:"travertine"}))}
+            className={`overflow-hidden rounded-xl border pb-2 text-sm font-semibold capitalize ${stone===id?"border-accent ring-1 ring-accent":"border-rule"}`}>
+            <span className="mb-2 block aspect-[1.57] bg-cover" style={{backgroundImage:`url(/materials/coping_${id}.webp)`}}/>{id}
+          </button>)}
+        </div>
+        <details className="mt-3 text-xs"><summary className="mb-2 cursor-pointer text-muted">Classic finishes</summary>
+          <Swatches<Border> table={BORDERS} value={fin?.copingID?undefined:fin?.border ?? "travertine"} onChange={(v)=>set(f=>({...f,border:v,materialVersion:1,copingID:undefined}))}/>
+        </details>
+        <label className="mt-4 flex items-center justify-between text-sm">Edge
+          <select className="rounded-lg border border-rule bg-card p-2" value={fin?.copingProfile ?? ""}
+            onChange={e=>{const profile=e.target.value;set(f=>({...f,materialVersion:1,copingProfile:profile||undefined}));}}>
+            <option value="">Auto</option><option value="eased">Eased</option><option value="bullnose">Bullnose</option>
+          </select>
+        </label>
+      <DialRow
+        title="Width"
+        value={inches(width)}
+        less={width > BORDER_RANGE[0] + 0.001 ? () => set((f) => borderPressed(f, -1)) : null}
+        more={width < BORDER_RANGE[1] - 0.001 ? () => set((f) => borderPressed(f, 1)) : null}
+      />
+      </>}
     </>
   );
 }
@@ -672,7 +715,7 @@ function Fact({ big, small }: { big: string; small: string }) {
   );
 }
 
-function Swatches<T extends string>({ table, value, onChange }: { table: Record<T, [string, string]>; value: T; onChange: (v: T) => void }) {
+function Swatches<T extends string>({ table, value, onChange }: { table: Record<T, [string, string]>; value: T | undefined; onChange: (v: T) => void }) {
   return (
     <div className="grid grid-cols-3 gap-1.5">
       {(Object.entries(table) as [T, [string, string]][]).map(([k, [title, colour]]) => (
@@ -681,11 +724,11 @@ function Swatches<T extends string>({ table, value, onChange }: { table: Record<
           type="button"
           aria-pressed={value === k}
           onClick={() => value !== k && onChange(k)}
-          className={`flex min-h-[42px] items-center gap-2 rounded-[10px] border px-2 py-1 text-left text-xs leading-tight transition ${
+          className={`grid min-h-[54px] items-center gap-1 rounded-[10px] border px-1 py-1 text-center text-xs leading-tight transition ${
             value === k ? "border-accent bg-white shadow-[inset_0_0_0_1px_var(--accent)]" : "border-rule bg-card hover:border-accent/50"
           }`}
         >
-          <i className="h-[22px] w-[22px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: colour }} />
+          <i className="h-12 w-full rounded-md bg-cover bg-center" style={{ backgroundColor: colour, backgroundImage:table===BORDERS?undefined:`url(/materials/${table===TILES?"tile":"pebble"}_${k}.webp)` }} />
           <span>{title}</span>
         </button>
       ))}

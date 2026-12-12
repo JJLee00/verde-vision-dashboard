@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FOOT, WATER_Y, feet, kindTitle, rampOf, type PoolRecipe } from "@/lib/pool/design";
 import { dot, type XZ } from "@/lib/pool/geom";
 import { PoolPlacement, PoolSpa, SPA_BORDER, SPA_DEPTH } from "@/lib/pool/placement";
-import { BORDERS, PEBBLES, mixHex } from "./pool-art";
+import { copingColor } from "@/lib/pool/swatches";
+import { PEBBLES, mixHex } from "./pool-art";
 
 const f1 = (v: number) => Math.round(v * 10) / 10;
 const GROUND = "#dccfb3";
@@ -137,7 +138,7 @@ export function PoolCut({
   const xl = X(lo);
   const xr = X(lo + run);
   const bw = (pool.finish?.borderWidth ?? 12 * 0.0254) * s;
-  const border = BORDERS[pool.finish?.border ?? "travertine"][1];
+  const border = copingColor(pool);
   const floorPts = Array.from({ length: 49 }, (_, i) => {
     const u = lo + (run * i) / 48;
     return `${f1(X(u))} ${f1(Y(cut.depth(u)))}`;

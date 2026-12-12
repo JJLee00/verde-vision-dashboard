@@ -7,7 +7,8 @@
 // hot tub — so the plan, the sheet and the yard agree.
 
 import type { PoolRecipe, PoolFeature } from "@/lib/pool/design";
-import { BORDERS, PEBBLES, SHELL, TILES, mixHex, waterColours } from "@/lib/pool/swatches";
+import { copingColor } from "@/lib/pool/swatches";
+import { PEBBLES, SHELL, TILES, mixHex, waterColours } from "@/lib/pool/swatches";
 import { blueprintPool, poolLabel } from "@/lib/pool/build";
 import { add, contains, dist, dot, mix as mixXZ, mul, type XZ } from "@/lib/pool/geom";
 import { PoolPlacement, PoolSpa, SPA_BORDER } from "@/lib/pool/placement";
@@ -211,7 +212,7 @@ export function DeskPool({
   const fin = pool.finish;
   const pebble = PEBBLES[fin?.pebble ?? "blueGrey"][1];
   const tile = TILES[fin?.tile ?? "cobalt"][1];
-  const border = BORDERS[fin?.border ?? "travertine"][1];
+  const border = copingColor(pool);
   const wc = waterColours(pool);
   const flat = pool.floor?.profile === "flat";
   const lo = Math.min(...d.stops);

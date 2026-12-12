@@ -94,6 +94,7 @@ export interface PlanPlant {
 /** A new surface laid at the desk — pavers, turf — rather than one already
  *  in the yard. On the walk it becomes a HardscapeArea. */
 export interface PlanSurface {
+  stoneID?: string;
   /** UPPERCASE, as for a plant: the estimate keys its line by it. */
   id: string;
   /** The HardscapeStyle raw value, e.g. "Paving Stones 081". */
@@ -638,6 +639,7 @@ function parseSurfaces(raw: unknown): PlanSurface[] {
     const name = s.style.toLowerCase();
     const points = parsePoints(s.points, s.style);
     const surface: PlanSurface = { id, style: s.style, shape: s.shape === "circle" ? "circle" : "area", points };
+    if (s.style === "Travertine" && typeof s.stoneID === "string" && s.stoneID.length <= 128) surface.stoneID = s.stoneID;
     if (s.locked === true) surface.locked = true;
     if (surface.shape === "circle") {
       if (points.length !== 1 || !num(s.radius) || s.radius < MIN_RADIUS_M || s.radius > 100) {
@@ -781,5 +783,5 @@ export interface HeadsetSurface {
 }
 
 export function headsetSurfaces(plan: Pick<SitePlan, "surfaces">): HeadsetSurface[] {
-  return (plan.surfaces ?? []).map((s) => ({ id: s.id, style: s.style, pointsXZ: outlineOf(s) }));
+  return (plan.surfaces ?? []).map((s) => ({ id: s.id, style: s.style, ...(s.stoneID ? {stoneID:s.stoneID} : {}), pointsXZ: outlineOf(s) }));
 }

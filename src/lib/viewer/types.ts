@@ -51,6 +51,7 @@ export type FeaturePolygonJSON = {
 };
 
 export type HardscapeAreaJSON = {
+  stoneID?: string;
   id: string;
   // HardscapeStyle raw value, e.g. "Paving Stones 081", "Travertine",
   // "Concrete", "Artificial Turf" — see catalog.json `surfaces`. Legacy saves

@@ -3,7 +3,7 @@
 // each step, bench and shelf, hot tubs standing in, on or beside the wall,
 // the coping round the top and the water. The same shapes the headset
 // builds (PoolMesh, PoolFeatureMesh), drawn the viewer's way: flat colours,
-// lit once, no textures.
+// lit once, with material coordinates on the coping.
 //
 // Local metres, ground at 0 (the pool is level with the yard), colours as
 // straight-alpha bytes. A triangle any part of which is under the ground
@@ -11,12 +11,12 @@
 // the renderer to clip to `holes` and `rooms`; what stands above the ground
 // (`over`) is drawn as it is.
 
-import { WATER_Y, newFinish, type PoolRecipe } from "./design";
+import { WATER_Y, stoneOf, newFinish, type PoolRecipe } from "./design";
 import { building } from "./build";
 import { PoolFloorShape, PoolSpa, SPA_BORDER, SPA_DEPTH } from "./placement";
 import { add, contains, dot, len, mul, sub, type XZ } from "./geom";
 import { centre } from "./recipe";
-import { BORDERS, SHELL, TILES, mixHex, waterColours } from "./swatches";
+import { copingColor, SHELL, TILES, mixHex, waterColours } from "./swatches";
 import { earcut } from "@/lib/viewer/gl/geom";
 
 export type Rgba = [number, number, number, number];
@@ -24,6 +24,9 @@ export type Rgba = [number, number, number, number];
 export type Basin = {
   /** x, y, z a vertex. */
   pos: number[];
+  stoneID?: "ivory" | "silver";
+  // Vertex number -> distance along the rim and across the coping in metres.
+  stoneUV?: Record<number, XZ>;
   /** r, g, b, a a vertex. */
   col: number[];
   /** Triangles, three indices each: seen only down the hole; standing
@@ -88,7 +91,7 @@ function palette(pool: PoolRecipe) {
     /** The band under the coping: tile when it's done, plaster before. */
     band: (y: number) => (!done ? plaster(y) : y > TILE_TOP ? lit(tile, 0.78) : tile),
     tile,
-    stone: hex(BORDERS[fin.border][1]),
+    stone: hex(copingColor(pool)),
     /** The water's face: the deep water's colour, seen through. */
     water: [...hex(water.deep).slice(0, 3), 100] as Rgba,
     /** Falling water: white where it's thick. */
@@ -140,7 +143,7 @@ export function basinOf(pool: PoolRecipe): Basin | null {
   /** The pool's own wall stops short of a tub; its coping goes round one
    *  that stands up, and under one that's flush. */
   const roomOf = spas.map((s) => s.ring(faceOf(s) - 0.06));
-  const stoneOf = spas.map((s) => s.ring(s.raised > 0.02 ? faceOf(s) : SPA_BORDER));
+  const spaStones = spas.map((s) => s.ring(s.raised > 0.02 ? faceOf(s) : SPA_BORDER));
   const inAny = (rings: XZ[][], p: XZ) => rings.some((r) => contains(r, p));
 
   // ── The wall, its tile band, and the floor ──
@@ -395,19 +398,45 @@ export function basinOf(pool: PoolRecipe): Basin | null {
 
   // ── The coping, round the top: cut back where a hot tub stands ──
   const ring = o.points;
+  const material = stoneOf(pool.finish);
+  if (material) { out.stoneID=material; out.stoneUV={}; }
+  const scale = Math.max(1, Math.round(o.length / .61)) * .61 / o.length;
+  const round = (pool.finish?.copingProfile ?? (pool.edge==="sharp"?"eased":"bullnose"))==="bullnose";
+  // The pool wall remains in place. Only the visible lip projects over it.
+  // [inset, drop, developed length, diffuse weight], in metres.
+  const lip = round
+    ? [[.02,0,.02,1],[.0377,.0073,.0396,.95],[.045,.025,.0593,.77],[.0377,.0427,.0789,.58],[.02,.05,.0985,.49]]
+    : [[.042,0,.042,1],[.045,.003,.046,.85],[.045,.047,.09,.69],[.042,.05,.094,.49]];
   const edge = ring.map((q) => o.at(q, o.border));
   for (let i = 0; i < ring.length; i++) {
     const j = (i + 1) % ring.length;
     const mid = mul(add(add(ring[i].p, ring[j].p), add(edge[i], edge[j])), 0.25);
-    if (inAny(stoneOf, mid)) continue;
+    if (inAny(spaStones, mid)) continue;
     const a = vert(ring[i].p, COPING_TOP, pal.stone);
     const b2 = vert(ring[j].p, COPING_TOP, pal.stone);
     const d = vert(edge[j], COPING_TOP, pal.stone);
     const e = vert(edge[i], COPING_TOP, pal.stone);
+    if (out.stoneUV) {
+      const start = ring[i].s*scale, end = (j===0?o.length:ring[j].s)*scale;
+      out.stoneUV[a]=[start,0]; out.stoneUV[b2]=[end,0];
+      out.stoneUV[d]=[end,o.border]; out.stoneUV[e]=[start,o.border];
+      let left=a, right=b2;
+      for (const [inset,drop,distance,weight] of lip) {
+        const shade = lit(pal.stone,weight);
+        const l=vert(o.at(ring[i],-inset),COPING_TOP-drop,shade);
+        const r=vert(o.at(ring[j],-inset),COPING_TOP-drop,shade);
+        out.stoneUV[l]=[start,-distance];
+        out.stoneUV[r]=[end,-distance];
+        tri(left,l,r);
+        tri(left,r,right);
+        left=l;
+        right=r;
+      }
+    }
     tri(a, b2, d);
     tri(a, d, e);
   }
-  const underStone = (p: XZ) => inAny(stoneOf, p);
+  const underStone = (p: XZ) => inAny(spaStones, p);
   [wall.map((w) => w.p), o.footprint(o.border)].forEach((loop, i) => {
     for (const run of runsOutside(loop, underStone))
       out.lines.push({ pts: run.pts.map((p) => add(p, c)), y: COPING_TOP, closed: run.closed, strong: i === 0 });

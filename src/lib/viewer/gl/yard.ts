@@ -18,7 +18,7 @@ export type GLYard = {
   ground: { pts: [number, number][]; x0: number; x1: number; z0: number; z1: number };
   boundary: [number, number][];
   features: { kind: string; pts: [number, number][] }[];
-  hardscape: { style: string; pts: [number, number][] }[];
+  hardscape: { style: string; stoneID?: string; pts: [number, number][] }[];
   /** Pools: coping, water, treads, hot tubs — flat, or with `basin`, the
    *  hole and everything in it. */
   pools: {
@@ -123,16 +123,19 @@ export function buildYard(y: GLYard): YardShapes {
   const nGrid = b.line.length - l0;
 
   /** A flat shape on the ground, filled; returns its index range. */
-  const flat = (pts: [number, number][], col: Rgba, y0 = 0): [number, number] => {
+  const flat = (pts: [number, number][], col: Rgba, y0 = 0, stone = 0): [number, number] => {
     const first = b.tri.length;
     const base = b.verts;
-    for (const [x, z] of pts) b.vert(x, y0, z, col, col);
+    for (const [x, z] of pts) b.vert(x, y0, z, col, stone ? [0,0,0,1] : col, undefined, undefined, stone ? [x/12,z/12,stone] : undefined);
     for (const i of earcut(pts)) b.tri.push(base + i);
     return [first, b.tri.length - first];
   };
 
   for (const hs of y.hardscape) {
-    if (hs.style === "pool") {
+    if (hs.stoneID==="ivory" || hs.stoneID==="silver") {
+      const [first,count]=flat(hs.pts,PAVING,0,hs.stoneID==="ivory"?3:4);
+      parts.push({k:"fill",first,count,depth:false});
+    } else if (hs.style === "pool") {
       const [first, count] = flat(hs.pts, WATER_FILL);
       parts.push({ k: "fill", first, count, depth: false });
     } else {
@@ -212,7 +215,9 @@ export function buildYard(y: GLYard): YardShapes {
       const base = b.verts;
       for (let i = 0; i < bs.pos.length / 3; i++) {
         const col: Rgba = [bs.col[i * 4], bs.col[i * 4 + 1], bs.col[i * 4 + 2], bs.col[i * 4 + 3]];
-        b.vert(bs.pos[i * 3], bs.pos[i * 3 + 1], bs.pos[i * 3 + 2], col, col);
+        const uv=bs.stoneUV?.[i];
+        b.vert(bs.pos[i * 3], bs.pos[i * 3 + 1], bs.pos[i * 3 + 2], col, uv ? [0,0,0,1] : col, undefined, undefined,
+          uv ? [uv[0],uv[1],bs.stoneID==="ivory"?1:2] : undefined);
       }
       return base;
     });

@@ -186,12 +186,18 @@ export type Tile = "cobalt" | "sea" | "slate" | "white" | "bronze";
 export type Border = "travertine" | "sandstone" | "concrete" | "charcoal";
 
 export type PoolFinish = {
+  materialVersion?: number;
+  copingID?: string;
+  copingProfile?: string;
   pebble: Pebble;
   tile: Tile;
   border: Border;
   borderWidth: number;
   tiledSteps: boolean;
 };
+export function stoneOf(f?: PoolFinish | null) {
+  return f?.materialVersion === 1 && (f.copingID === "ivory" || f.copingID === "silver") ? f.copingID : undefined;
+}
 export const newFinish = (): PoolFinish => ({
   pebble: "blueGrey", tile: "cobalt", border: "travertine", borderWidth: 12 * INCH, tiledSteps: true,
 });

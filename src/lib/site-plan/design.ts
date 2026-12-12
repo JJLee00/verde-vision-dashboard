@@ -93,7 +93,7 @@ export function surfacePrice(s: PlanSurface, prices: Record<string, number>, cov
 export function areaOf(s: PlanSurface): HardscapeAreaJSON {
   return {
     id: s.id,
-    style: s.style,
+    style: s.style, stoneID: s.stoneID,
     vertices: outlineOf(s).map(([x, z], i) => ({ id: `${s.id}-${i}`, positionX: x, positionY: 0, positionZ: z })),
   };
 }
@@ -180,7 +180,7 @@ export function designOnPlan(project: ProjectFileJSON, fit: WalkFit) {
     .filter((a) => (a.vertices ?? []).length >= 3)
     .map((a) => ({
       id: a.id,
-      style: a.style,
+      style: a.style, stoneID: a.stoneID,
       shape: "area",
       points: a.vertices.map((v) => localToGeo(fit, [v.positionX, v.positionZ])),
     }));
@@ -339,7 +339,7 @@ export function designFromPlan(
         const [gx, gz] = localToGeo(fit, [v.positionX, v.positionZ]);
         return near(gx, outline[i][0]) && near(gz, outline[i][1]);
       });
-    if (was && same) return { ...was, style: s.style };
+    if (was && same) return { ...was, style: s.style, stoneID: s.stoneID };
     const vertices: LocalPoint[] = outline.map((g, i) => {
       const local = geoToLocal(fit, g);
       return {
@@ -351,7 +351,7 @@ export function designFromPlan(
         heightPending: true,
       };
     });
-    return { ...(was ?? {}), id: s.id, style: s.style, vertices };
+    return { ...(was ?? {}), id: s.id, style: s.style, stoneID: s.stoneID, vertices };
   });
 
   // A pool left as it was is kept exactly as stored. One changed goes to

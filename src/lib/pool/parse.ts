@@ -93,6 +93,9 @@ function finishOf(v: unknown): PoolFinish | undefined {
     pebble: v.pebble,
     tile: v.tile,
     border: v.border,
+    ...(typeof v.materialVersion === "number" && Number.isSafeInteger(v.materialVersion) ? {materialVersion:v.materialVersion} : {}),
+    ...(typeof v.copingID === "string" && v.copingID.length <= 128 ? {copingID:v.copingID} : {}),
+    ...(typeof v.copingProfile === "string" && v.copingProfile.length <= 64 ? {copingProfile:v.copingProfile} : {}),
     borderWidth: within(v.borderWidth, BORDER_RANGE[0] - 0.001, BORDER_RANGE[1] + 0.001) ? v.borderWidth : 12 * 0.0254,
     tiledSteps: v.tiledSteps !== false,
   };

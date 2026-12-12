@@ -129,10 +129,25 @@ function withPools(design: ProjectFileJSON, pools: PoolAreaJSON[], removed: stri
  * cover and sheet worked out again; one left as it was is kept exactly as
  * stored, mark and all; one taken away is remembered in `poolsRemoved`.
  */
+function retainMaterial(previous: PoolAreaJSON | undefined, incoming: PoolAreaJSON): PoolAreaJSON {
+  if (!previous) return incoming;
+  const old = recipeOf(previous)?.finish;
+  const next = recipeOf(incoming);
+  if (!old?.materialVersion || !next || next.finish?.materialVersion != null) return incoming;
+  if (next.finish && next.finish.border !== old.border) return incoming;
+  // An older editor cannot express a material reset. New editors always
+  // write the version, even when switching back to a classic border.
+  return { ...incoming, finish: {
+    ...(next.finish ?? old), materialVersion:old.materialVersion,
+    copingID:old.copingID, copingProfile:old.copingProfile,
+  }} as PoolAreaJSON;
+}
+
 export function stampDeskPools(previous: ProjectFileJSON | null, next: ProjectFileJSON): ProjectFileJSON {
   const before = new Map((previous?.pools ?? []).map((p) => [p.id, p]));
   const pools = (next.pools ?? []).map((p) => {
     const was = before.get(p.id);
+    p = retainMaterial(was, p);
     if (was && sameRecipe(was, p)) return was;
     const r = recipeOf(p);
     // One this can't read can't be priced or drawn again either: it goes
@@ -151,7 +166,8 @@ export function stampDeskPools(previous: ProjectFileJSON | null, next: ProjectFi
  * carried over, for a headset that has yet to hear of them.
  */
 export function poolAwareUpload(previous: ProjectFileJSON | null, upload: ProjectFileJSON): ProjectFileJSON {
-  return withPools(upload, upload.pools ?? [], previous?.poolsRemoved ?? []);
+  const before = new Map(previous?.pools?.map(p => [p.id,p]));
+  return withPools(upload, (upload.pools ?? []).map(p => retainMaterial(before.get(p.id),p)), previous?.poolsRemoved ?? []);
 }
 
 /**
@@ -177,7 +193,7 @@ export function poolBlindUpload(
       continue;
     }
     const now = theirs.get(was.id);
-    if (now) out.push(now);
+    if (now) out.push(retainMaterial(was, now));
   }
   for (const p of upload.pools ?? []) {
     if (!known.has(p.id) && !removed.has(p.id)) out.push(p);

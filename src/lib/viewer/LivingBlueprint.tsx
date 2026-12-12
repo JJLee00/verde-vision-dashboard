@@ -678,7 +678,7 @@ export function LivingBlueprint({
       },
       boundary: scene.boundary,
       features: scene.features.map((f) => ({ kind: f.kind, pts: f.pts })),
-      hardscape: scene.hardscape.map((h) => ({ style: h.style, pts: h.pts })),
+      hardscape: scene.hardscape.map((h) => ({ style: h.style, stoneID:h.stoneID, pts: h.pts })),
       pools: scene.pools.map((p) => ({
         stone: p.stone,
         water: p.water,
@@ -6684,7 +6684,7 @@ export function LivingBlueprint({
         cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
         W, H, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
-        rendererRef.current,
+        rendererRef.current, glLayerRef.current?.layer?.materialRevision,
       ].join();
       const now = performance.now();
       if (W > 0 && H > 0 && showing !== drawn) {

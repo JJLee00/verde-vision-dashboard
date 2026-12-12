@@ -15,7 +15,8 @@ import {
 } from "@/lib/site-plan/design";
 import type { PoolRecipe } from "@/lib/pool/design";
 import { SHAPE_TITLES } from "@/lib/pool/shapes";
-import { BORDERS, PEBBLES } from "./pool-art";
+import { copingColor } from "@/lib/pool/swatches";
+import { PEBBLES } from "./pool-art";
 import type { PlanPlant, PlanSurface, XZ } from "@/lib/site-plan/plan";
 import { useState } from "react";
 import { SurfaceSwatch } from "./drawing";
@@ -361,7 +362,7 @@ export function Schedule({
           {poolRows.map(({ pool, lines }) => {
             const price = lines.reduce((t, l) => t + l.quantity * l.price, 0);
             const water = PEBBLES[pool.finish?.pebble ?? "blueGrey"][1];
-            const border = BORDERS[pool.finish?.border ?? "travertine"][1];
+            const border = copingColor(pool);
             return (
               <li key={pool.id}>
                 <button

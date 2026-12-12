@@ -1,7 +1,7 @@
 // The finish's swatches, as the headset shows them, and the colours a pool
 // is drawn in from them — shared by the plan, the side view and 3D.
 
-import type { Border, Pebble, PoolRecipe, Tile } from "./design";
+import { stoneOf, type Border, type Pebble, type PoolRecipe, type Tile } from "./design";
 
 /** Each pebble and the colour of the water over it. */
 export const PEBBLES: Record<Pebble, [string, string]> = {
@@ -42,4 +42,9 @@ export function mixHex(a: string, b: string, t: number): string {
 export function waterColours(pool: PoolRecipe): { shallow: string; deep: string } {
   const c = PEBBLES[pool.finish?.pebble ?? "blueGrey"][1];
   return { shallow: mixHex(c, "#ffffff", 0.22), deep: mixHex(c, "#0b1c26", 0.3) };
+}
+
+export function copingColor(pool: PoolRecipe) {
+  const id = stoneOf(pool.finish);
+  return id === "ivory" ? "#ead6b5" : id === "silver" ? "#bdbab5" : BORDERS[pool.finish?.border ?? "travertine"][1];
 }

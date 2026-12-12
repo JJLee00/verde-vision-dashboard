@@ -214,6 +214,39 @@ const walked = (pools, extra = {}) => ({
   check("deleted on the plan, it's gone", gone.pools === undefined);
 }
 
+{
+  const {basinOf} = await jiti.import(join(root,"src/lib/pool/basin.ts"));
+  const {newFinish,stoneOf} = await jiti.import(join(root,"src/lib/pool/design.ts"));
+  for(const shape of ["rectangle","kidney"]) {
+    const basic = pool(91,[3,4],shape);
+    for (const id of ["ivory","silver","future-stone"]) {
+      const p = {...basic,finish:{...newFinish(),materialVersion:1,copingID:id,copingProfile:"eased"}};
+      const copy = sync.recipeOf(JSON.parse(JSON.stringify(stored(p))));
+      check(shape+" "+id+" finish retained",copy?.finish?.copingID===id && copy.finish.copingProfile==="eased");
+      const basin = basinOf(copy);
+      const coords = Object.values(basin.stoneUV??{});
+      check(shape+" "+id+" preview",id==="future-stone" ? !stoneOf(copy.finish) && !coords.length :
+        coords.length>0 && coords.flat().every(Number.isFinite) && basin.stoneID===id);
+      const older = {...basic,depthMeters:1.8,finish:newFinish()};
+      const yard = sync.poolAwareUpload(walked([stored(p)]),walked([stored(older)]));
+      const merged = sync.recipeOf(yard.pools[0]);
+      check(shape+" "+id+" older depth edit preserves stone",merged.depthMeters===1.8 && merged.finish?.copingID===id);
+      check(shape+" "+id+" estimate unchanged",JSON.stringify(stored(basic).estimate)===JSON.stringify(stored(p).estimate));
+    }
+  }
+}
+
+{
+  const patio = {id:uid(94), style:"Travertine", shape:"area", points:[[0,0],[8,0],[8,6],[0,6]]};
+  const matched = {...patio,stoneID:"silver"};
+  const plan = await jiti.import(join(root,"src/lib/site-plan/plan.ts"));
+  check("matching a patio carries the stone to the corner walk",plan.headsetSurfaces({surfaces:[matched]})[0].stoneID==="silver");
+  const base=walked([]);
+  const yard=design.designFromPlan(base,fit,[],[matched],[],[]);
+  check("patio material survives the walk and return",design.designOnPlan(yard,fit).surfaces[0].stoneID==="silver");
+  check("matching preserves patio square footage and price key",design.surfaceSqFtOf(patio)===design.surfaceSqFtOf(matched) && yard.hardscapeAreas[0].style===patio.style);
+}
+
 if (failed) {
   console.error(`\n${failed} pool sync check${failed === 1 ? "" : "s"} failed`);
   process.exit(1);
