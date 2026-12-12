@@ -8,6 +8,7 @@
 import { useState } from "react";
 import {
   BORDER_RANGE,
+  copingEdge,
   stoneOf,
   FEATURE_KINDS,
   FLOOR_RANGE,
@@ -607,9 +608,9 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
           <Swatches<Border> table={BORDERS} value={fin?.copingID?undefined:fin?.border ?? "travertine"} onChange={(v)=>set(f=>({...f,border:v,materialVersion:1,copingID:undefined}))}/>
         </details>
         <label className="mt-4 flex items-center justify-between text-sm">Edge
-          <select className="rounded-lg border border-rule bg-card p-2" value={fin?.copingProfile ?? ""}
-            onChange={e=>{const profile=e.target.value;set(f=>({...f,materialVersion:1,copingProfile:profile||undefined}));}}>
-            <option value="">Auto</option><option value="eased">Eased</option><option value="bullnose">Bullnose</option>
+          <select className="rounded-lg border border-rule bg-card p-2" value={copingEdge(pool)}
+            onChange={e=>{const profile=e.target.value;set(f=>({...f,materialVersion:1,copingProfile:profile}));}}>
+            <option value="eased">Eased</option><option value="bullnose">Bullnose</option>
           </select>
         </label>
       <DialRow

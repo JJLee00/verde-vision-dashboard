@@ -11,7 +11,7 @@
 // the renderer to clip to `holes` and `rooms`; what stands above the ground
 // (`over`) is drawn as it is.
 
-import { WATER_Y, stoneOf, newFinish, type PoolRecipe } from "./design";
+import { WATER_Y, copingEdge, stoneOf, newFinish, type PoolRecipe } from "./design";
 import { building } from "./build";
 import { PoolFloorShape, PoolSpa, SPA_BORDER, SPA_DEPTH } from "./placement";
 import { add, contains, dot, len, mul, sub, type XZ } from "./geom";
@@ -401,7 +401,7 @@ export function basinOf(pool: PoolRecipe): Basin | null {
   const material = stoneOf(pool.finish);
   if (material) { out.stoneID=material; out.stoneUV={}; }
   const scale = Math.max(1, Math.round(o.length / .61)) * .61 / o.length;
-  const round = (pool.finish?.copingProfile ?? (pool.edge==="sharp"?"eased":"bullnose"))==="bullnose";
+  const round = copingEdge(pool) === "bullnose";
   // The pool wall remains in place. Only the visible lip projects over it.
   // [inset, drop, developed length, diffuse weight], in metres.
   const lip = round

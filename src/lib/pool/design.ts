@@ -195,6 +195,13 @@ export type PoolFinish = {
   borderWidth: number;
   tiledSteps: boolean;
 };
+// Older recipes derive the coping edge from the pool corners.
+export function copingEdge(pool: PoolRecipe): "eased" | "bullnose" {
+  const profile = pool.finish?.copingProfile;
+  if (profile === "eased" || profile === "bullnose") return profile;
+  return pool.edge === "sharp" ? "eased" : "bullnose";
+}
+
 export function stoneOf(f?: PoolFinish | null) {
   return f?.materialVersion === 1 && (f.copingID === "ivory" || f.copingID === "silver") ? f.copingID : undefined;
 }
