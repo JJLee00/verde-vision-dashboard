@@ -24,7 +24,7 @@ export type Rgba = [number, number, number, number];
 export type Basin = {
   /** x, y, z a vertex. */
   pos: number[];
-  stoneID?: "ivory" | "silver";
+  stoneID?: string;
   // Vertex number -> distance along the rim and across the coping in metres.
   stoneUV?: Record<number, XZ>;
   /** r, g, b, a a vertex. */

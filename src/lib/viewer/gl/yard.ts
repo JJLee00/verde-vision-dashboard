@@ -1,3 +1,4 @@
+import { paving, pavingFor, stoneFor } from "../../pool/stone";
 // The yard as the WebGL layer draws it, in the canvas's order (see
 // `render` in LivingBlueprint): the ground and its grid, paving with its
 // hatch or dots, pools built in the headset, the pool and its rings, flat
@@ -132,8 +133,11 @@ export function buildYard(y: GLYard): YardShapes {
   };
 
   for (const hs of y.hardscape) {
-    if (hs.stoneID==="ivory" || hs.stoneID==="silver") {
-      const [first,count]=flat(hs.pts,PAVING,0,hs.stoneID==="ivory"?3:4);
+    const stone = stoneFor(hs.stoneID);
+    const pavement = pavingFor(hs.style);
+    if (stone || pavement) {
+      const code = stone ? 20 + stone.index : 41 + paving.indexOf(pavement!);
+      const [first,count]=flat(hs.pts,PAVING,0,code);
       parts.push({k:"fill",first,count,depth:false});
     } else if (hs.style === "pool") {
       const [first, count] = flat(hs.pts, WATER_FILL);
@@ -212,12 +216,13 @@ export function buildYard(y: GLYard): YardShapes {
     const holes = fan(basins.flatMap((bs) => bs.holes));
     const rooms = fan(basins.flatMap((bs) => bs.rooms));
     const bases = basins.map((bs) => {
+      const stoneIndex = stoneFor(bs.stoneID)?.index ?? 0;
       const base = b.verts;
       for (let i = 0; i < bs.pos.length / 3; i++) {
         const col: Rgba = [bs.col[i * 4], bs.col[i * 4 + 1], bs.col[i * 4 + 2], bs.col[i * 4 + 3]];
         const uv=bs.stoneUV?.[i];
         b.vert(bs.pos[i * 3], bs.pos[i * 3 + 1], bs.pos[i * 3 + 2], col, uv ? [0,0,0,1] : col, undefined, undefined,
-          uv ? [uv[0],uv[1],bs.stoneID==="ivory"?1:2] : undefined);
+          uv ? [uv[0],uv[1],stoneIndex] : undefined);
       }
       return base;
     });

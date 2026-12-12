@@ -1,3 +1,4 @@
+import { colors, paving, pavingFor, stoneFor } from "../../pool/stone";
 // The 3D view's WebGL layer: the yard, the leafy shrubs, the trees, the
 // cacti, agaves and aloes, the yuccas, the ocotillo and the boulders, drawn
 // by the graphics card on a canvas under the one that draws everything else. Each plant is grown once into triangles,
@@ -109,10 +110,13 @@ void main() {
   vC = uLine.a > 0.0 ? uLine : (uGold > 0.5 ? aG : aC);
 }`;
 
+// One texture unit per shared source, independent of the number of
+// finishes. Vertex codes 1–18 are coping, 21–38 decks and 41+ paving.
+const surfaceSamplers = paving.map((_,i)=>"uPaving"+i);
 const STONE_FS = `#version 300 es
 precision highp float;
 uniform float uA;
-uniform sampler2D uIvory, uSilver, uIvoryDeck, uSilverDeck;
+uniform sampler2D uIvory, uSilver, uIvoryDeck, uSilverDeck, ${surfaceSamplers.join(", ")};
 in vec3 vStone;
 in vec4 vC;
 out vec4 o;
@@ -120,17 +124,36 @@ void main() {
   vec3 rgb = vC.rgb;
   if (vStone.z > 0.5) {
     vec2 uv = vStone.xy;
-    if (vStone.z < 2.5) {
-      float block = floor(uv.x / .61);
-      float edge = abs(fract(uv.x / .61 + .5)-.5)*.61;
-      float aa = max(.001,fwidth(uv.x));
-      vec2 grain = uv/1.5 + fract(block*vec2(.618,.388));
-      vec2 dx=dFdx(uv)/1.5, dy=dFdy(uv)/1.5;
-      rgb = vStone.z < 1.5 ? textureGrad(uIvory,grain,dx,dy).rgb : textureGrad(uSilver,grain,dx,dy).rgb;
-      rgb *= vC.r / (vStone.z < 1.5 ? 234.0/255.0 : 189.0/255.0);
-      rgb *= 1.0 - .4*(1.0-smoothstep(.001,.002+aa,edge))*min(1.,.006/aa);
+    int code = int(round(vStone.z));
+    if (code > 40) {
+      ${paving.map((p,i)=>`if (code == ${41+i}) rgb = texture(${surfaceSamplers[i]},uv * ${(3.6576/p.size).toFixed(6)}).rgb;`).join("\n      ")}
     } else {
-      rgb = vStone.z < 3.5 ? texture(uIvoryDeck,uv).rgb : texture(uSilverDeck,uv).rgb;
+      bool deck = code > 20;
+      int index0 = code - (deck ? 21 : 1);
+      int colorIndex = index0 % ${colors.length};
+      int finish = index0 / ${colors.length};
+      vec3 tint = vec3(1.0);
+      bool silver = false;
+      ${colors.map((c,i)=>`if (colorIndex == ${i}) { tint = vec3(${c.tint.map(v=>v.toFixed(3)).join(",")}); silver = ${c.source==="silver"}; }`).join("\n      ")}
+      vec3 base = (silver ? vec3(189.,186.,181.) : vec3(234.,214.,181.))/255.;
+      float shade = 1.;
+      if (!deck) {
+        float block = floor(uv.x / .61);
+        float edge = abs(fract(uv.x / .61 + .5)-.5)*.61;
+        float aa = max(.001,fwidth(uv.x));
+        vec2 grain = uv/1.5 + fract(block*vec2(.618,.388));
+        vec2 dx=dFdx(uv)/1.5, dy=dFdy(uv)/1.5;
+        rgb = silver ? textureGrad(uSilver,grain,dx,dy).rgb : textureGrad(uIvory,grain,dx,dy).rgb;
+        shade = vC.r / (base.r*tint.r);
+        shade *= 1.0 - .4*(1.0-smoothstep(.001,.002+aa,edge))*min(1.,.006/aa);
+      } else {
+        rgb = silver ? texture(uSilverDeck,uv).rgb : texture(uIvoryDeck,uv).rgb;
+      }
+      // Preserve the source grain. Honing reduces pore contrast and brushing
+      // brings out relief in the desktop viewer's baked lighting.
+      if (finish == 1) rgb = mix(base,rgb,1.14)*.98;
+      if (finish == 2) rgb = mix(base,rgb,.74)*.94;
+      rgb *= tint*shade;
     }
   }
   float a = vC.a * uA;
@@ -1062,8 +1085,8 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
     return { p, u };
   };
   let disposed = false, materialRevision = 0;
-  const maps = ["ivory","silver","ivory_deck","silver_deck"];
-  const samplers = ["uIvory","uSilver","uIvoryDeck","uSilverDeck"];
+  const maps = ["ivory","silver","ivory_deck","silver_deck", ...paving.map(p=>"yard_"+p.key)];
+  const samplers = ["uIvory","uSilver","uIvoryDeck","uSilverDeck", ...surfaceSamplers];
   const textures = maps.map((key,i)=>{
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0+i);
@@ -1556,8 +1579,11 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
           if (yardShapes) free(yardShapes.card);
           for (const [i,map] of textures.entries()) {
             if (map.started) continue;
-            const used = i<2 ? yard.pools.some(p=>p.basin?.stoneID===map.key)
-              : yard.hardscape.some(h=>h.stoneID===maps[i-2]);
+            const used = i<2 ? yard.pools.some(p=>stoneFor(p.basin?.stoneID)?.source===map.key)
+              : yard.hardscape.some(h=>{
+                  const deck = stoneFor(h.stoneID);
+                  return deck ? map.key===deck.source+"_deck" : pavingFor(h.style)===paving[i-4] && i>=4;
+                });
             if (!used) continue;
             map.started=true;
             const image=new Image();
@@ -1570,6 +1596,7 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
               gl.activeTexture(gl.TEXTURE0);
               materialRevision++;
             };
+            image.onerror=()=>{map.started=false};
             image.src="/materials/"+map.key+".webp";
           }
           const shapes = buildYard(yard);

@@ -7,6 +7,7 @@
 //
 // Metres throughout, plan positions in LOCAL alignment coords (x, z).
 
+import { stoneFor } from "./stone";
 import type { XZ } from "./geom";
 
 export const FOOT = 0.3048;
@@ -203,7 +204,7 @@ export function copingEdge(pool: PoolRecipe): "eased" | "bullnose" {
 }
 
 export function stoneOf(f?: PoolFinish | null) {
-  return f?.materialVersion === 1 && (f.copingID === "ivory" || f.copingID === "silver") ? f.copingID : undefined;
+  return f?.materialVersion === 1 && stoneFor(f.copingID) ? f.copingID : undefined;
 }
 export const newFinish = (): PoolFinish => ({
   pebble: "blueGrey", tile: "cobalt", border: "travertine", borderWidth: 12 * INCH, tiledSteps: true,

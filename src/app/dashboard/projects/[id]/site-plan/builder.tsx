@@ -50,6 +50,7 @@ import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./ad
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
 import { deskPoolPrice } from "@/lib/site-plan/design";
+import { stoneFor } from "@/lib/pool/stone";
 import { stoneOf } from "@/lib/pool/design";
 import { usePoolEditor } from "./pool-editor";
 import { PoolActions, poolShapeName } from "./pool-panel";
@@ -1859,8 +1860,8 @@ function Selection({
           {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneOf(p.finish)))).map(id=>id && (
             <button type="button" key={id} className="flex w-full items-center gap-2 rounded-xl border border-rule p-2 text-left text-xs hover:border-accent"
               onClick={()=>updateSurface(x=>({...x,style:"Travertine",stoneID:id}))}>
-              <span className="h-12 w-16 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/${id}_deck.webp)`}}/>
-              <span>{sf.stoneID===id?"Matched":"Match pool coping"} · {id==="ivory"?"Ivory":"Silver"}</span>
+              <span className="h-12 w-16 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/coping_${stoneFor(id)?.name}.webp)`}}/>
+              <span>{sf.stoneID===id?"Matched":"Match pool coping"} · {stoneFor(id)?.label}</span>
             </button>
           ))}
           {f?.type === "Other" && (

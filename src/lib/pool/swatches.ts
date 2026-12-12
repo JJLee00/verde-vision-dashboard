@@ -1,6 +1,7 @@
 // The finish's swatches, as the headset shows them, and the colours a pool
 // is drawn in from them — shared by the plan, the side view and 3D.
 
+import { stoneFor } from "./stone";
 import { stoneOf, type Border, type Pebble, type PoolRecipe, type Tile } from "./design";
 
 /** Each pebble and the colour of the water over it. */
@@ -46,5 +47,5 @@ export function waterColours(pool: PoolRecipe): { shallow: string; deep: string 
 
 export function copingColor(pool: PoolRecipe) {
   const id = stoneOf(pool.finish);
-  return id === "ivory" ? "#ead6b5" : id === "silver" ? "#bdbab5" : BORDERS[pool.finish?.border ?? "travertine"][1];
+  return stoneFor(id)?.hex ?? BORDERS[pool.finish?.border ?? "travertine"][1];
 }

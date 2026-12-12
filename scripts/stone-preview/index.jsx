@@ -5,6 +5,7 @@ import {DeskPool,PoolPatterns} from '@/app/dashboard/projects/[id]/site-plan/poo
 import {PoolCut} from '@/app/dashboard/projects/[id]/site-plan/pool-cut';
 import {placed} from '@/lib/pool/shapes';
 import {changed,addFeature,slidDrop} from '@/lib/pool/edit';
+import {stoneFor,stones,paving,pavingFor} from "@/lib/pool/stone";
 import {stoneOf,newFinish} from '@/lib/pool/design';
 import {basinOf} from '@/lib/pool/basin';
 import {createGLLayer} from '@/lib/viewer/gl/layer';
@@ -21,7 +22,7 @@ function PoolView({pool,deck,zoom,onFail}){
    if(!gl || !b){onFail();return}
    const basin={...b,pos:b.pos.map(n=>n/.3048),holes:b.holes.map(r=>r.map(feet)),rooms:b.rooms.map(r=>r.map(feet)),lines:b.lines.map(l=>({...l,pts:l.pts.map(feet),y:l.y/.3048}))};
    const pts=[[-60,-60],[60,-60],[60,60],[-60,60]];
-   const yard={ground:{pts,x0:-60,x1:60,z0:-60,z1:60},boundary:[],features:[],removals:[],hardscape:[{style:'Travertine',stoneID:deck,pts}],pools:[{stone:[],water:[],ledges:[],spas:[],basin}]};
+   const yard={ground:{pts,x0:-60,x1:60,z0:-60,z1:60},boundary:[],features:[],removals:[],hardscape:[{style:pavingFor(deck)?.style??'Travertine',stoneID:stoneFor(deck)?.id,pts}],pools:[{stone:[],water:[],ledges:[],spas:[],basin}]};
    let rev=-1,frame;
    function draw(){
      const W=cv.clientWidth,H=cv.clientHeight;
@@ -57,7 +58,7 @@ function Pilot(){
  const [fail]=useState(()=>()=>{view("Plan");say("3D requires WebGL 2. Showing the plan.")});
  const ppm=700/Math.max(12,...pool.vertices.map(v=>Math.max(Math.abs(v.positionX)*2.6,Math.abs(v.positionZ)*3.6)));
  return <div className="flex h-screen flex-col bg-card text-ink">
- <header className="flex items-center gap-6 border-b border-rule px-6 py-4"><b className="tracking-widest text-accent">VERDE VISION</b><span className="font-serif text-2xl">Pool studio</span><span className="ml-auto text-xs text-muted">Astra pilot · Local preview · Changes stay in this window</span></header>
+ <header className="flex items-center gap-6 border-b border-rule px-6 py-4"><b className="tracking-widest text-accent">VERDE VISION</b><span className="font-serif text-2xl">Pool studio</span><span className="ml-auto text-xs text-muted">Astra · Local preview · Changes stay in this window</span></header>
  <div className="flex min-h-0 flex-1">
  <main className="relative flex min-w-0 flex-1 flex-col bg-paper">
  <div className="relative min-h-0 flex-1">
@@ -67,8 +68,11 @@ function Pilot(){
  </div>
  {tab===2 && !done && <div className="h-60"><PoolCut pool={pool} big finish picked={null} onSlide={(end,t)=>edit(p=>slidDrop(p,end,t))}/></div>}
  <footer className="flex flex-wrap items-center gap-4 border-t border-rule bg-card px-5 py-4 text-sm">
- <span className="h-12 w-20 rounded-lg bg-cover" style={{backgroundImage:'url(/materials/'+deck+'_deck.webp)'}}/>
- <span>Patio · {deck==='ivory'?'Ivory':'Silver'}</span>
+ <span className="h-12 w-20 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/${stoneFor(deck)?"coping_"+stoneFor(deck).name:"surface_"+deck}.webp)`}}/>
+ <label>Patio <select className="rounded-lg border border-rule bg-card p-2" value={deck} onChange={e=>apply({pool,deck:e.target.value})}>
+ <optgroup label="Surfaces">{paving.slice(0,5).map(p=><option key={p.key} value={p.key}>{p.style}</option>)}</optgroup>
+ <optgroup label="Travertine">{stones.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
+ </select></label>
  <button className="rounded-lg border border-rule-strong px-3 py-2 disabled:opacity-50" disabled={!stone || deck===stone} onClick={()=>apply({pool,deck:stone})}>{stone===deck?'Matched to coping':'Match pool coping'}</button>
  {done && <button className="ml-auto rounded-lg bg-accent px-4 py-3 text-white" onClick={()=>close(false)}>Edit pool</button>}
  </footer></main>

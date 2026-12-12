@@ -215,11 +215,32 @@ const walked = (pools, extra = {}) => ({
 }
 
 {
+  const {stones,paving}=await jiti.import(join(root,"src/lib/pool/stone.ts"));
+  const {buildYard}=await jiti.import(join(root,"src/lib/viewer/gl/yard.ts"));
+  const {VSTRIDE}=await jiti.import(join(root,"src/lib/viewer/gl/mesh.ts"));
+  const pts=[[0,0],[2,0],[2,2],[0,2]];
+  const hardscape=[
+    ...paving.map(p=>({style:p.style,pts})),
+    ...stones.map(s=>({style:"Travertine",stoneID:s.id,pts})),
+  ];
+  const {built}=buildYard({ground:{pts,x0:0,x1:2,z0:0,z1:2},hardscape,features:[],pools:[],removals:[],boundary:[]});
+  const codes=new Set();
+  const bytes=built.verts;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  for(let offset=0;offset<bytes.byteLength;offset+=VSTRIDE){
+    if(view.getUint8(offset+19)===1) codes.add(view.getFloat32(offset+36,true));
+  }
+  check("distinct renderer codes for all patios",codes.size===hardscape.length &&
+    stones.every(s=>codes.has(20+s.index)) && paving.every((_,i)=>codes.has(41+i)));
+}
+
+{
   const {basinOf} = await jiti.import(join(root,"src/lib/pool/basin.ts"));
   const {newFinish,stoneOf} = await jiti.import(join(root,"src/lib/pool/design.ts"));
   for(const shape of ["rectangle","kidney"]) {
     const basic = pool(91,[3,4],shape);
-    for (const id of ["ivory","silver","future-stone"]) {
+    const {stones}=await jiti.import(join(root,"src/lib/pool/stone.ts"));
+    for (const id of [...stones.map(s=>s.id),"future-stone"]) {
       const p = {...basic,finish:{...newFinish(),materialVersion:1,copingID:id,copingProfile:"eased"}};
       const copy = sync.recipeOf(JSON.parse(JSON.stringify(stored(p))));
       check(shape+" "+id+" finish retained",copy?.finish?.copingID===id && copy.finish.copingProfile==="eased");

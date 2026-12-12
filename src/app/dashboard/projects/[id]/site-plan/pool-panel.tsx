@@ -30,6 +30,7 @@ import {
   type PoolStep,
   type Tile,
 } from "@/lib/pool/design";
+import { colors, stoneFor, stoneKey, treatments } from "@/lib/pool/stone";
 import {
   borderPressed,
   deepened,
@@ -559,11 +560,11 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
   const set = (change: Parameters<typeof finished>[1]) => edit((p) => finished(p, change));
   const width = fin?.borderWidth ?? 12 * INCH;
   const [part,setPart] = useState<"Interior" | "Waterline tile" | "Coping" | null>(null);
-  const stone = stoneOf(fin);
+  const stone = stoneFor(stoneOf(fin));
   const cards = [
     ["Interior", PEBBLES[fin?.pebble ?? "blueGrey"][0], "pebble_"+(fin?.pebble ?? "blueGrey")],
     ["Waterline tile", TILES[fin?.tile ?? "cobalt"][0], "tile_"+(fin?.tile ?? "cobalt")],
-    ["Coping", stone ? (stone==="ivory"?"Ivory":"Silver")+" travertine" : BORDERS[fin?.border ?? "travertine"][0]+(fin?.copingID?" (legacy preview)":""), stone ? "coping_"+stone : "surface_travertine"]
+    ["Coping", stone ? stone.label : BORDERS[fin?.border ?? "travertine"][0]+(fin?.copingID?" (legacy preview)":""), stone ? "coping_"+stone.name : "surface_travertine"]
   ] as const;
   return (
     <>
@@ -597,13 +598,19 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
       </>}
       {part==="Coping" && <>
         <Label>Travertine</Label>
-        <div className="grid grid-cols-2 gap-2">
-          {(["ivory","silver"] as const).map(id=><button type="button" key={id} aria-pressed={stone===id}
-            onClick={()=>set(f=>({...f,materialVersion:1,copingID:id,border:"travertine"}))}
-            className={`overflow-hidden rounded-xl border pb-2 text-sm font-semibold capitalize ${stone===id?"border-accent ring-1 ring-accent":"border-rule"}`}>
+        <div className="grid grid-cols-3 gap-2">
+          {colors.map(({name:id})=><button type="button" key={id} aria-pressed={stone?.name===id}
+            onClick={()=>set(f=>({...f,materialVersion:1,copingID:stoneKey(id,stone?.finish),border:"travertine"}))}
+            className={`overflow-hidden rounded-xl border pb-2 text-sm font-semibold capitalize ${stone?.name===id?"border-accent ring-1 ring-accent":"border-rule"}`}>
             <span className="mb-2 block aspect-[1.57] bg-cover" style={{backgroundImage:`url(/materials/coping_${id}.webp)`}}/>{id}
           </button>)}
         </div>
+        {stone && <label className="mt-3 flex items-center justify-between text-sm">Finish
+          <select className="rounded-lg border border-rule bg-card p-2 capitalize" value={stone.finish}
+            onChange={e=>{const id=stoneKey(stone.name,e.target.value);set(f=>({...f,copingID:id}));}}>
+            {treatments.map(t=><option key={t} value={t}>{t[0].toUpperCase()+t.slice(1)}</option>)}
+          </select>
+        </label>}
         <details className="mt-3 text-xs"><summary className="mb-2 cursor-pointer text-muted">Classic finishes</summary>
           <Swatches<Border> table={BORDERS} value={fin?.copingID?undefined:fin?.border ?? "travertine"} onChange={(v)=>set(f=>({...f,border:v,materialVersion:1,copingID:undefined}))}/>
         </details>
