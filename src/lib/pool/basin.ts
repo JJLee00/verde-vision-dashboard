@@ -16,7 +16,7 @@ import { building } from "./build";
 import { PoolFloorShape, PoolSpa, SPA_BORDER, SPA_DEPTH } from "./placement";
 import { add, contains, dot, len, mul, sub, type XZ } from "./geom";
 import { centre } from "./recipe";
-import { copingColor, SHELL, TILES, mixHex, waterColours } from "./swatches";
+import { copingColor, PEBBLES, SHELL, TILES, mixHex, waterColours } from "./swatches";
 import { earcut } from "@/lib/viewer/gl/geom";
 
 export type Rgba = [number, number, number, number];
@@ -76,20 +76,22 @@ const lit = (c: Rgba, k: number): Rgba => [Math.min(255, c[0] * k), Math.min(255
 
 /** The pool's surfaces, by how deep: the water's colour over its pebble
  *  when it's done, the bare shell while it's being built. */
-function palette(pool: PoolRecipe) {
-  const done = pool.reached == null;
+function palette(pool: PoolRecipe, dry: boolean) {
+  const done = !dry && pool.reached == null;
   const fin = pool.finish ?? newFinish();
   const water = waterColours(pool);
-  const shallow = done ? water.shallow : SHELL[0];
-  const deep = done ? water.deep : SHELL[1];
+  const pebble = PEBBLES[fin.pebble][1];
+  const shallow = dry ? mixHex(pebble, "#ffffff", .4) : done ? water.shallow : SHELL[0];
+  const deep = dry ? mixHex(pebble, "#ffffff", .16) : done ? water.deep : SHELL[1];
   const plaster = (y: number) => hex(mixHex(shallow, deep, Math.min(Math.max((WATER_Y - y) / 2.4, 0), 1)));
   const tile = hex(TILES[fin.tile][1]);
   return {
     done,
+    finished: done || dry,
     tiledSteps: fin.tiledSteps,
     plaster,
     /** The band under the coping: tile when it's done, plaster before. */
-    band: (y: number) => (!done ? plaster(y) : y > TILE_TOP ? lit(tile, 0.78) : tile),
+    band: (y: number) => (!done && !dry ? plaster(y) : y > TILE_TOP ? lit(tile, 0.78) : tile),
     tile,
     stone: hex(copingColor(pool)),
     /** The water's face: the deep water's colour, seen through. */
@@ -101,13 +103,13 @@ function palette(pool: PoolRecipe) {
 
 /** The basin of one pool, in local metres; null when there's nothing to
  *  build (the outline doesn't make a pool). */
-export function basinOf(pool: PoolRecipe): Basin | null {
+export function basinOf(pool: PoolRecipe, dry = false): Basin | null {
   const b = building(pool);
   if (!b) return null;
   const o = b.outline;
   const c = centre(pool);
   const floor = b.placement?.floor ?? PoolFloorShape.flat(pool.depthMeters);
-  const pal = palette(pool);
+  const pal = palette(pool, dry);
   const inPool = insideOf(o.points.map((q) => q.p));
 
   const out: Basin = { pos: [], col: [], under: [], over: [], water: [], spill: [], tubUnder: [], tubOver: [], holes: [], rooms: [], lines: [] };
@@ -247,7 +249,7 @@ export function basinOf(pool: PoolRecipe): Basin | null {
           // Along the wall, its face is the wall's.
           if (inPool((a[0] + q[0]) / 2, (a[1] + q[1]) / 2) < 0.03) continue;
           const k = facing(edgeNormal(a, q));
-          const trim = pal.done && pal.tiledSteps;
+          const trim = pal.finished && pal.tiledSteps;
           const ys = (p: XZ) => [layer.top, layer.top - 0.05, Math.min(floor.y(p), layer.top - 0.06)];
           const face = (p: XZ) => ys(p).map((y, r) => vert(p, y, lit(trim && r === 0 ? pal.tile : pal.plaster(y), k)));
           const fa = face(a);
@@ -329,7 +331,7 @@ export function basinOf(pool: PoolRecipe): Basin | null {
       const kf = facing([out2[0] / nl, out2[1] / nl]);
       if (inPool(midp[0], midp[1]) > 0) {
         const ys = (p: XZ) => levels(high, Math.min(floor.y(p), TILE_BOTTOM - 0.02), [0, TILE_TOP, TILE_BOTTOM]);
-        const colAt = (y: number) => lit(pal.done && y >= TILE_BOTTOM - 1e-4 ? pal.tile : pal.plaster(y), kf);
+        const colAt = (y: number) => lit(pal.finished && y >= TILE_BOTTOM - 1e-4 ? pal.tile : pal.plaster(y), kf);
         const ra = ys(a).map((y) => vert(a, y, colAt(y)));
         const rq = ys(q).map((y) => vert(q, y, colAt(y)));
         for (let r = 0; r + 1 < Math.min(ra.length, rq.length); r++) {

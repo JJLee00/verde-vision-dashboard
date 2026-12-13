@@ -9,7 +9,7 @@
 // headset's one rule for a pool.
 
 import { useRef, useState } from "react";
-import { FOOT, feet, newFeature, newId, type PoolRecipe, type PoolShape, type PoolStep } from "@/lib/pool/design";
+import { FOOT, feet, newFinish, newFeature, newId, type PoolRecipe, type PoolShape, type PoolStep } from "@/lib/pool/design";
 import { changed, isBare, openingTab, removeFeature, removePoint, slidDrop, slidFeature, toggleCurve, type Edit } from "@/lib/pool/edit";
 import { add, dist, sub, type XZ } from "@/lib/pool/geom";
 import { curveRuns } from "@/lib/pool/outline";
@@ -202,6 +202,9 @@ export function usePoolEditor({
   function setTab(tab: PoolStep) {
     if (!open) return;
     if (tab !== 4) returnToPlan();
+    if (tab === 4 && pool && pool.reached != null && !pool.finish) {
+      edit(p => ({...p, finish: {...newFinish(), materialVersion: 1, copingID: "ivory"}}));
+    }
     setOpen({ ...open, tab });
     setArm(null);
     setCorner(null);

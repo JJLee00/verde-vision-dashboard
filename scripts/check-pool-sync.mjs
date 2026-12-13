@@ -245,6 +245,9 @@ const walked = (pools, extra = {}) => ({
       const copy = sync.recipeOf(JSON.parse(JSON.stringify(stored(p))));
       check(shape+" "+id+" finish retained",copy?.finish?.copingID===id && copy.finish.copingProfile==="eased");
       const basin = basinOf(copy);
+      const dry = basinOf({...copy,reached:null},true);
+      check(shape+" "+id+" dry finish preview has no water",dry.water.length===0 && dry.spill.length===0 &&
+        dry.tubOver.length===0 && dry.tubUnder.length===0 && dry.stoneID===basin.stoneID);
       const coords = Object.values(basin.stoneUV??{});
       check(shape+" "+id+" preview",id==="future-stone" ? !stoneOf(copy.finish) && !coords.length :
         coords.length>0 && coords.flat().every(Number.isFinite) && basin.stoneID===id);

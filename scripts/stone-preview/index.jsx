@@ -12,13 +12,13 @@ import {createGLLayer} from '@/lib/viewer/gl/layer';
 
 const initial={pool:{...placed("rectangle",[0,0],0),reached:null,finish:{...newFinish(),copingID:"ivory",materialVersion:1}},deck:"ivory"};
 const feet=([x,z])=>[x/.3048,z/.3048];
-function PoolView({pool,deck,zoom,onFail}){
+function PoolView({pool,deck,zoom,onFail,dry}){
  const canvas=useRef();
  useEffect(()=>{
    const cv=canvas.current;
    let gl;
    try {gl=createGLLayer(cv)} catch(e){console.error(e)}
-   const b=basinOf(pool);
+   const b=basinOf(pool,dry);
    if(!gl || !b){onFail();return}
    const basin={...b,pos:b.pos.map(n=>n/.3048),holes:b.holes.map(r=>r.map(feet)),rooms:b.rooms.map(r=>r.map(feet)),lines:b.lines.map(l=>({...l,pts:l.pts.map(feet),y:l.y/.3048}))};
    const pts=[[-60,-60],[60,-60],[60,60],[-60,60]];
@@ -37,7 +37,7 @@ function PoolView({pool,deck,zoom,onFail}){
    }
    const resize=new ResizeObserver(()=>{rev=-1});resize.observe(cv);draw();
    return ()=>{resize.disconnect();cancelAnimationFrame(frame);gl.dispose()};
- },[pool,deck,zoom,onFail]);
+ },[pool,deck,zoom,onFail,dry]);
  return <canvas ref={canvas} className="absolute inset-0 h-full w-full"/>;
 }
 function Pilot(){
@@ -62,7 +62,7 @@ function Pilot(){
  <div className="flex min-h-0 flex-1">
  <main className="relative flex min-w-0 flex-1 flex-col bg-paper">
  <div className="relative min-h-0 flex-1">
- {mode==="Plan"?<svg viewBox="0 0 740 530" className="h-full w-full"><PoolPatterns/><DeskPool pool={pool} S={([x,z])=>[370+x*ppm,265+z*ppm]} ppm={ppm} look="water"/></svg>:<PoolView pool={pool} deck={deck} zoom={mode==="Detail"} onFail={fail}/>}
+ {mode==="Plan"?<svg viewBox="0 0 740 530" className="h-full w-full"><PoolPatterns/><DeskPool pool={pool} S={([x,z])=>[370+x*ppm,265+z*ppm]} ppm={ppm} look={done?"water":"dry"}/></svg>:<PoolView dry={!done} pool={pool} deck={deck} zoom={mode==="Detail"} onFail={fail}/>}
  <nav className="absolute left-5 top-5 flex gap-1 rounded-full bg-card p-1 shadow-md">{['Plan','3D','Detail'].map(m=><button key={m} className={'rounded-full px-5 py-2 text-sm '+(mode===m?'bg-accent text-white':'')} onClick={()=>view(m)}>{m}</button>)}</nav>
  {notice && <p className="absolute bottom-4 left-5 rounded-lg bg-card p-3 text-sm">{notice}</p>}
  </div>
@@ -71,7 +71,7 @@ function Pilot(){
  <span className="h-12 w-20 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/${stoneFor(deck)?"coping_"+stoneFor(deck).name:"surface_"+deck}.webp)`}}/>
  <label>Patio <select className="rounded-lg border border-rule bg-card p-2" value={deck} onChange={e=>apply({pool,deck:e.target.value})}>
  <optgroup label="Surfaces">{paving.slice(0,5).map(p=><option key={p.key} value={p.key}>{p.style}</option>)}</optgroup>
- <optgroup label="Travertine">{stones.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
+ <optgroup label="Travertine">{stones.filter(s=>s.id===s.name).map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>
  </select></label>
  <button className="rounded-lg border border-rule-strong px-3 py-2 disabled:opacity-50" disabled={!stone || deck===stone} onClick={()=>apply({pool,deck:stone})}>{stone===deck?'Matched to coping':'Match pool coping'}</button>
  {done && <button className="ml-auto rounded-lg bg-accent px-4 py-3 text-white" onClick={()=>close(false)}>Edit pool</button>}

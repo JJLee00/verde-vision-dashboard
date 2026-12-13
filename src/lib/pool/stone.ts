@@ -13,7 +13,7 @@ export const stones = treatments.flatMap((finish,j)=>colors.map((c,i)=>{
   const base = c.source==="ivory" ? [234,214,181] : [189,186,181];
   const rgb = base.map((v,k)=>Math.round(v*c.tint[k]));
   return {...c, finish, id:stoneKey(c.name,finish), index:1+i+j*colors.length,
-    label:[c.name,finish].map(s=>s[0].toUpperCase()+s.slice(1)).join(" · "),
+    label:c.name[0].toUpperCase()+c.name.slice(1),
     hex:"#"+rgb.map(v=>v.toString(16).padStart(2,"0")).join("")};
 }));
 const byId = new Map(stones.map(s=>[s.id,s]));

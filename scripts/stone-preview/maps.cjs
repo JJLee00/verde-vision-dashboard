@@ -1,6 +1,6 @@
 // Bake sample cards and mipmap-ready yard textures from the headset assets.
 const sharp=require('sharp'), fs=require('fs'),path=require('path');
-const {colors,paving}=require("jiti").createJiti(__filename)("../../src/lib/pool/stone.ts");
+const {paving}=require("jiti").createJiti(__filename)("../../src/lib/pool/stone.ts");
 const root=process.argv[2]||'../vision-astra/Test/Test/Assets.xcassets';
 const png=key=>path.join(root,key+'.imageset',key+'.png');
 async function sample(key,img){
@@ -38,16 +38,6 @@ async function lay(img,holland){
 }
 
 (async()=>{
- for(const c of colors){
-  if(c.name===c.source)continue;
-  // Tint only the stone. Keep water and tile constant for comparison.
-  const {data,info}=await sharp(png('coping_'+c.source)).removeAlpha().raw().toBuffer({resolveWithObject:true});
-  for(let i=0;i<data.length;i+=3){
-   const weight=Math.max(0,Math.min(1,(data[i]-data[i+2]+20)/20));
-   for(let k=0;k<3;k++)data[i+k]=Math.round(data[i+k]*(1+weight*(c.tint[k]-1)));
-  }
-  await sample('coping_'+c.name,sharp(data,{raw:info}));
- }
  for(const p of paving){
   let img=sharp(png('hardscape_'+p.key+'_albedo')).removeAlpha();
   if(p.key==='sierra'||p.key==='paver')img=await lay(img,p.key==='paver');

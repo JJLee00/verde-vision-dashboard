@@ -131,7 +131,6 @@ void main() {
       bool deck = code > 20;
       int index0 = code - (deck ? 21 : 1);
       int colorIndex = index0 % ${colors.length};
-      int finish = index0 / ${colors.length};
       vec3 tint = vec3(1.0);
       bool silver = false;
       ${colors.map((c,i)=>`if (colorIndex == ${i}) { tint = vec3(${c.tint.map(v=>v.toFixed(3)).join(",")}); silver = ${c.source==="silver"}; }`).join("\n      ")}
@@ -145,14 +144,11 @@ void main() {
         vec2 dx=dFdx(uv)/1.5, dy=dFdy(uv)/1.5;
         rgb = silver ? textureGrad(uSilver,grain,dx,dy).rgb : textureGrad(uIvory,grain,dx,dy).rgb;
         shade = vC.r / (base.r*tint.r);
-        shade *= 1.0 - .4*(1.0-smoothstep(.001,.002+aa,edge))*min(1.,.006/aa);
+        shade *= 1.0 - .55*(1.0-smoothstep(.001,.002+aa,edge))*min(1.,.006/aa);
       } else {
         rgb = silver ? texture(uSilverDeck,uv).rgb : texture(uIvoryDeck,uv).rgb;
       }
-      // Preserve the source grain. Honing reduces pore contrast and brushing
-      // brings out relief in the desktop viewer's baked lighting.
-      if (finish == 1) rgb = mix(base,rgb,1.14)*.98;
-      if (finish == 2) rgb = mix(base,rgb,.74)*.94;
+      // Older saved treatment IDs share the same color and relief.
       rgb *= tint*shade;
     }
   }

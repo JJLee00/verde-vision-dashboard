@@ -19,7 +19,6 @@ import {
   inches,
   kindTitle,
   shapeTitle,
-  type Border,
   type FeatureKind,
   type FeatureShape,
   type FloorProfile,
@@ -30,7 +29,7 @@ import {
   type PoolStep,
   type Tile,
 } from "@/lib/pool/design";
-import { colors, stoneFor, stoneKey, treatments } from "@/lib/pool/stone";
+import { colors, stoneFor } from "@/lib/pool/stone";
 import {
   borderPressed,
   deepened,
@@ -568,17 +567,20 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
   ] as const;
   return (
     <>
-      {part && <button type="button" onClick={()=>setPart(null)} className="mt-3 py-2 text-sm font-semibold text-accent">‹ Finish</button>}
-      <div className={part ? "grid grid-cols-3 gap-1" : "mt-4 grid gap-3"}>
-        {cards.map(([key,title,img])=>(
-          <button type="button" key={key} onClick={()=>setPart(key)} aria-pressed={part===key}
-            className={`overflow-hidden rounded-xl border bg-card text-xs font-semibold ${part===key?"border-accent ring-1 ring-accent":"border-rule hover:border-accent"} ${part?"pb-2":"flex items-center gap-3 p-2 text-left"}`}>
-            <span className={`block rounded-lg bg-cover bg-center ${part?"mb-2 h-10":"h-20 w-24"}`} style={{backgroundImage:`url(/materials/${img}.webp)`}}/>
-            <span className="flex-1">{key}{!part && <span className="mt-1 block font-normal text-muted">{title}</span>}</span>
-            {!part && <span className="pr-2 text-xl">›</span>}
-          </button>
-        ))}
-      </div>
+      {part ? (
+        <button type="button" onClick={()=>setPart(null)} className="mt-3 rounded-lg px-2 py-3 text-sm font-semibold text-accent hover:bg-card-hover">‹ Finish</button>
+      ) : (
+        <div className="mt-4 grid gap-3">
+          {cards.map(([key,title,img])=>(
+            <button type="button" key={key} onClick={()=>setPart(key)}
+              className="flex items-center gap-3 overflow-hidden rounded-xl border border-rule bg-card p-2 text-left text-sm font-semibold hover:border-accent">
+              <span className="block h-20 w-24 rounded-lg bg-cover bg-center" style={{backgroundImage:`url(/materials/${img}.webp)`}}/>
+              <span className="flex-1">{key}<span className="mt-1 block font-normal text-muted">{title}</span></span>
+              <span className="pr-2 text-xl">›</span>
+            </button>
+          ))}
+        </div>
+      )}
       {part==="Interior" && <>
         <Label>Pool interior</Label>
         <Swatches<Pebble> table={PEBBLES} value={fin?.pebble ?? "blueGrey"} onChange={(v) => set((f) => ({ ...f, pebble: v }))} />
@@ -600,26 +602,21 @@ function FinishTab({ pool, edit }: { pool: PoolRecipe; edit: (c: (p: PoolRecipe)
         <Label>Travertine</Label>
         <div className="grid grid-cols-3 gap-2">
           {colors.map(({name:id})=><button type="button" key={id} aria-pressed={stone?.name===id}
-            onClick={()=>set(f=>({...f,materialVersion:1,copingID:stoneKey(id,stone?.finish),border:"travertine"}))}
+            onClick={()=>set(f=>({...f,materialVersion:1,copingID:id,border:"travertine"}))}
             className={`overflow-hidden rounded-xl border pb-2 text-sm font-semibold capitalize ${stone?.name===id?"border-accent ring-1 ring-accent":"border-rule"}`}>
-            <span className="mb-2 block aspect-[1.57] bg-cover" style={{backgroundImage:`url(/materials/coping_${id}.webp)`}}/>{id}
+            <span className="mb-2 block aspect-[1.32] bg-center bg-cover" style={{backgroundImage:`url(/materials/coping_${id}.webp)`}}/>{id}
           </button>)}
         </div>
-        {stone && <label className="mt-3 flex items-center justify-between text-sm">Finish
-          <select className="rounded-lg border border-rule bg-card p-2 capitalize" value={stone.finish}
-            onChange={e=>{const id=stoneKey(stone.name,e.target.value);set(f=>({...f,copingID:id}));}}>
-            {treatments.map(t=><option key={t} value={t}>{t[0].toUpperCase()+t.slice(1)}</option>)}
-          </select>
-        </label>}
-        <details className="mt-3 text-xs"><summary className="mb-2 cursor-pointer text-muted">Classic finishes</summary>
-          <Swatches<Border> table={BORDERS} value={fin?.copingID?undefined:fin?.border ?? "travertine"} onChange={(v)=>set(f=>({...f,border:v,materialVersion:1,copingID:undefined}))}/>
-        </details>
-        <label className="mt-4 flex items-center justify-between text-sm">Edge
-          <select className="rounded-lg border border-rule bg-card p-2" value={copingEdge(pool)}
-            onChange={e=>{const profile=e.target.value;set(f=>({...f,materialVersion:1,copingProfile:profile}));}}>
-            <option value="eased">Eased</option><option value="bullnose">Bullnose</option>
-          </select>
-        </label>
+        <Label>Edge</Label>
+        <div className="grid grid-cols-2 gap-2">
+          {(["eased","bullnose"] as const).map(profile=>(
+            <button type="button" key={profile} aria-pressed={copingEdge(pool)===profile}
+              onClick={()=>set(f=>({...f,materialVersion:1,copingProfile:profile}))}
+              className="rounded-xl border border-rule py-3 text-sm font-semibold hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white">
+              {profile==="eased"?"Eased":"Bullnose"}
+            </button>
+          ))}
+        </div>
       <DialRow
         title="Width"
         value={inches(width)}

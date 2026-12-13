@@ -1857,11 +1857,11 @@ function Selection({
               </select>
             </label>
           )}
-          {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneOf(p.finish)))).map(id=>id && (
+          {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneFor(stoneOf(p.finish))?.name))).map(id=>id && (
             <button type="button" key={id} className="flex w-full items-center gap-2 rounded-xl border border-rule p-2 text-left text-xs hover:border-accent"
               onClick={()=>updateSurface(x=>({...x,style:"Travertine",stoneID:id}))}>
               <span className="h-12 w-16 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/coping_${stoneFor(id)?.name}.webp)`}}/>
-              <span>{sf.stoneID===id?"Matched":"Match pool coping"} · {stoneFor(id)?.label}</span>
+              <span>{stoneFor(sf.stoneID)?.name===id?"Matched":"Match pool coping"} · {stoneFor(id)?.label}</span>
             </button>
           ))}
           {f?.type === "Other" && (
