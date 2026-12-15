@@ -72,6 +72,7 @@ import {
 } from "./geometry";
 import { CopyIcon, CurveIcon, LockIcon, RedoIcon, TrashIcon, UndoIcon } from "./icons";
 import type { PoolRecipe } from "@/lib/pool/design";
+import type { HouseLooks } from "@/lib/house/look";
 import { moved as movedPool } from "@/lib/pool/shapes";
 import { drawnPool, poolAt } from "./pool-art";
 import type { PoolInput } from "./pool-editor";
@@ -104,6 +105,8 @@ export type Doc = {
   surfaces: PlanSurface[];
   /** Pools built here, in the pool builder. */
   pools: PoolRecipe[];
+  /** How each house looks in 3D, by its shape's id in lower case. */
+  houseLooks: HouseLooks;
 };
 /** `place` plants whatever the catalog has picked, a click at a time. */
 export type Tool = "select" | "area" | "rect" | "line" | "circle" | "measure" | "place";

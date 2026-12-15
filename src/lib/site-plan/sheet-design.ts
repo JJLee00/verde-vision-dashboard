@@ -16,7 +16,7 @@ import { boundaryOutline, outlineOf, type SitePlan, type XZ } from "./plan";
  */
 export function sheetDesign(
   design: ProjectFileJSON | null,
-  plan: Pick<SitePlan, "features" | "boundary" | "boundarySmooth" | "plants" | "surfaces" | "pools"> | null,
+  plan: Pick<SitePlan, "features" | "boundary" | "boundarySmooth" | "plants" | "surfaces" | "pools" | "houseLooks"> | null,
   name: string
 ): ProjectFileJSON | null {
   if (!plan || design?.outlinePlacement || headsetDrew(design)) return design;
@@ -35,6 +35,7 @@ export function sheetDesign(
     placements: (plan.plants ?? []).map((p) => placementOf(p)).filter((p): p is PlacedPlantJSON => p != null),
     hardscapeAreas: (plan.surfaces ?? []).map(areaOf),
     pools: (plan.pools ?? []).map(poolArea),
+    houseLooks: plan.houseLooks ?? null,
   };
 }
 

@@ -45,7 +45,9 @@ import {
   type PlanSurface,
   type SitePlan,
 } from "@/lib/site-plan/plan";
-import { clearSitePlan, saveSitePlan } from "./actions";
+import { clearSitePlan, saveHouseLooks, saveSitePlan } from "./actions";
+import { BUILDINGS, carryLook, lookOf, parseLooks, type HouseLook, type OpeningKind } from "@/lib/house/look";
+import { HousePanel } from "./house-panel";
 import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./address-search";
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
@@ -134,12 +136,29 @@ function history(h: History, a: HistoryAction): History {
     case "reset":
       return { doc: a.doc, past: [], future: [], merge: null };
     case "apply": {
-      const doc = a.change(h.doc);
-      if (doc === h.doc) return h;
+      const changed = a.change(h.doc);
+      if (changed === h.doc) return h;
+      const doc = carryDoors(h.doc, changed);
       if (a.merge && a.merge === h.merge) return { ...h, doc, future: [] };
       return { doc, past: [...h.past, h.doc].slice(-MAX_UNDO), future: [], merge: a.merge ?? null };
     }
   }
+}
+
+/** A house reshaped: its doors and windows go to whichever of its walls is
+ *  where theirs was. Part of the same step, so one undo puts both back. */
+function carryDoors(was: Doc, doc: Doc): Doc {
+  if (doc.features === was.features) return doc;
+  let looks = doc.houseLooks;
+  for (const [id, look] of Object.entries(looks)) {
+    if (!look.openings.length) continue;
+    const before = was.features.find((f) => f.id.toLowerCase() === id);
+    const after = doc.features.find((f) => f.id.toLowerCase() === id);
+    if (!before || !after || before === after) continue;
+    const next = carryLook(look, outlineOf(before), outlineOf(after));
+    if (next !== look) looks = { ...looks, [id]: next };
+  }
+  return looks === doc.houseLooks ? doc : { ...doc, houseLooks: looks };
 }
 
 const docOf = (plan: SitePlan | null): Doc => ({
@@ -151,6 +170,7 @@ const docOf = (plan: SitePlan | null): Doc => ({
   plants: plan?.plants ?? [],
   surfaces: plan?.surfaces ?? [],
   pools: plan?.pools ?? [],
+  houseLooks: plan?.houseLooks ?? {},
 });
 
 /** A design the headset holds — placed by the corner walk, or made there:
@@ -165,7 +185,7 @@ function startOf(initial: SitePlan | null, walked: Walked | null): Doc {
   const doc = docOf(initial);
   if (!walked) return doc;
   const { plants, surfaces, pools } = designOnPlan(walked.project, walked.fit);
-  return { ...doc, plants, surfaces, pools };
+  return { ...doc, plants, surfaces, pools, houseLooks: parseLooks(walked.project.houseLooks) ?? {} };
 }
 
 /** A placement the catalog can't name, drawn on the plan where it stands. */
@@ -296,10 +316,15 @@ export function SitePlanBuilder({
   const [selected, setSelectedOnly] = useState<string | null>(null);
   // Plants picked together, two or more; `selected` is null while they are.
   const [group, setGroup] = useState<string[]>([]);
+  // In 3D, the house picked, which of its doors and windows, and the kind
+  // the next click on a wall puts there.
+  const [houseOn, setHouseOn] = useState<{ id: string; opening: number | null; adding: OpeningKind | null } | null>(null);
+  const [housesUp, setHousesUp] = useState(false);
   /** Picks one thing (or nothing), letting go of any group. */
   const setSelected = (id: string | null) => {
     setGroup([]);
     setSelectedOnly(id);
+    setHouseOn(null);
   };
   const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -363,6 +388,7 @@ export function SitePlanBuilder({
           ...(doc.plants.length ? { plants: doc.plants } : {}),
           ...(doc.surfaces.length ? { surfaces: doc.surfaces } : {}),
           ...(doc.pools.length ? { pools: doc.pools } : {}),
+          ...(Object.keys(doc.houseLooks).length ? { houseLooks: doc.houseLooks } : {}),
         }
       : null;
   const key = draft ? JSON.stringify(draft) : null;
@@ -394,6 +420,31 @@ export function SitePlanBuilder({
   useEffect(() => {
     if (!key || key === savedKey) return;
     const timer = setTimeout(() => void save(key), 800);
+    return () => clearTimeout(timer);
+  });
+
+  // After the walk the houses' looks still save themselves: they're this
+  // dashboard's alone, so there's nothing to publish.
+  const looksKey = JSON.stringify(doc.houseLooks);
+  const [savedLooks, setSavedLooks] = useState(looksKey);
+  const looksDirty = walked != null && !designReadOnly && looksKey !== savedLooks;
+  function saveLooks(k: string) {
+    chain.current = chain.current.then(async () => {
+      const result = fixture
+        ? ({ ok: true } as const)
+        : await saveHouseLooks(projectId, JSON.parse(k)).catch(
+            (err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }) as const
+          );
+      // Taken as saved either way, so a failure is said once, not every
+      // second; the next change tries again with everything.
+      setSavedLooks(k);
+      if (!result.ok) say(`The house wasn't saved: ${result.error}`);
+    });
+    return chain.current;
+  }
+  useEffect(() => {
+    if (!looksDirty) return;
+    const timer = setTimeout(() => void saveLooks(looksKey), 800);
     return () => clearTimeout(timer);
   });
 
@@ -473,15 +524,16 @@ export function SitePlanBuilder({
   }
 
   useEffect(() => {
-    if (!dirty && !unpublished) return;
+    if (!dirty && !unpublished && !looksDirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, unpublished]);
+  }, [dirty, unpublished, looksDirty]);
 
   async function leave() {
     if (unpublished && !window.confirm("Leave without publishing? Your design changes will be lost.")) return;
     if (dirty && key) await save(key);
+    if (looksDirty) await saveLooks(looksKey);
     router.push(`/dashboard/projects/${projectId}`);
   }
 
@@ -525,6 +577,7 @@ export function SitePlanBuilder({
 
   function place(p: Placing | null) {
     setPlacing(p);
+    setHouseOn(null);
     setTool(p ? "place" : "select");
     if (p) setSelected(null);
   }
@@ -569,6 +622,7 @@ export function SitePlanBuilder({
 
   function changeView(v: "plan" | "3d") {
     if (v === view) return;
+    setHouseOn(null);
     if (v === "3d") {
       // The 3D view plants and picks; shapes and lengths are the plan's.
       if (tool !== "select" && tool !== "place") onTool("select");
@@ -868,7 +922,7 @@ export function SitePlanBuilder({
   const project3d = useMemo(
     () => {
       if (view !== "3d" && !leaving3d) return null;
-      const yard = staged ?? sheetDesign(null, doc, projectName);
+      const yard = staged ? { ...staged, houseLooks: doc.houseLooks } : sheetDesign(null, doc, projectName);
       if (!yard || !previewID) return yard;
       return {...yard, pools:yard.pools?.map(p=>p.id===previewID ? {...p,reached:null} : p)};
     },
@@ -916,6 +970,11 @@ export function SitePlanBuilder({
         turnChosen(e.shiftKey ? Math.PI / 4 : -Math.PI / 4);
         return;
       }
+      if ((e.key === "Delete" || e.key === "Backspace") && view === "3d" && openingOn != null) {
+        e.preventDefault();
+        removeOpening();
+        return;
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && here) {
         e.preventDefault();
         deleteChosen();
@@ -934,12 +993,28 @@ export function SitePlanBuilder({
       // The plan's own keys stand down while it's hidden: these are 3D's.
       if (e.key === "Escape") {
         if (tool !== "select") onTool("select");
+        else if (houseOn && (houseOn.adding || openingOn != null)) setHouseOn({ ...houseOn, adding: null, opening: null });
         else setSelected(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  /* ── The picked house, in 3D ── */
+
+  const houseShape = houseOn ? (doc.features.find((f) => f.id.toLowerCase() === houseOn.id && BUILDINGS.includes(f.type)) ?? null) : null;
+  // One an undo took away isn't picked any more.
+  const openingOn = houseOn?.opening != null && lookOf(doc.houseLooks, houseOn.id).openings[houseOn.opening] ? houseOn.opening : null;
+  function changeHouse(id: string, change: (look: HouseLook) => HouseLook, merge?: string) {
+    apply((d) => ({ ...d, houseLooks: { ...d.houseLooks, [id]: change(lookOf(d.houseLooks, id)) } }), merge && `${id}:${merge}`);
+  }
+  function removeOpening() {
+    if (!houseOn || openingOn == null || !designEditable) return;
+    const gone = openingOn;
+    changeHouse(houseOn.id, (l) => ({ ...l, openings: l.openings.filter((_, i) => i !== gone) }));
+    setHouseOn({ ...houseOn, opening: null });
+  }
 
   const planting = tool === "place" && placing ? catalogOf(placing) : null;
   const designing3d = layer === "design" && designEditable;
@@ -966,6 +1041,29 @@ export function SitePlanBuilder({
           }));
         },
         onAnchor: placeActions,
+        houses: {
+          picked: houseShape ? houseOn!.id : null,
+          opening: houseShape ? openingOn : null,
+          adding: houseShape ? houseOn!.adding : null,
+          onLit: (lit: boolean) => {
+            setHousesUp(lit);
+            if (!lit) setHouseOn(null);
+          },
+          onPick: (id: string | null) => {
+            setSelected(null);
+            if (id && doc.features.some((f) => f.id.toLowerCase() === id)) setHouseOn({ id, opening: null, adding: null });
+          },
+          onOpening: (opening: number | null) => setHouseOn((h) => h && { ...h, opening }),
+          onAdd: (id: string, o: { kind: OpeningKind; wall: number; at: number }) => {
+            changeHouse(id, (l) => ({ ...l, openings: [...l.openings, o] }));
+            // Another house's wall: it's the one being worked on now.
+            setHouseOn((h) => h && { ...h, id, opening: null });
+          },
+          onSlide: (id: string, index: number, to: { wall: number; at: number }) => {
+            changeHouse(id, (l) => ({ ...l, openings: l.openings.map((o, i) => (i === index ? { ...o, ...to } : o)) }));
+            setHouseOn((h) => h && { ...h, id, opening: index });
+          },
+        },
       }
     : null;
 
@@ -1433,7 +1531,9 @@ export function SitePlanBuilder({
                 {planting
                   ? `Click the ground to plant ${planting.plant.name} — again for each one. Esc when you're done.`
                   : designing3d
-                    ? "Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant to pick it, then drag it to move it; shift-click to pick several."
+                    ? `Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant to pick it, then drag it to move it; shift-click to pick several.${
+                        housesUp && doc.features.some((f) => BUILDINGS.includes(f.type)) ? " Click a building for its roof, doors and windows." : ""
+                      }`
                     : "Look around: drag to orbit, shift-drag to pan, scroll to zoom."}
               </p>
             </Fade3D>
@@ -1563,6 +1663,22 @@ export function SitePlanBuilder({
             pe.panel
           ) : layer === "design" ? (
             <>
+              {view === "3d" && houseOn && houseShape && (
+                <HousePanel
+                  name={displayName(houseShape)}
+                  look={lookOf(doc.houseLooks, houseOn.id)}
+                  editable={designEditable}
+                  adding={houseOn.adding}
+                  opening={openingOn}
+                  onChange={(patch, merge) => changeHouse(houseOn.id, (l) => ({ ...l, ...patch }), merge)}
+                  onAdding={(adding) => {
+                    if (tool !== "select") onTool("select");
+                    setHouseOn({ ...houseOn, adding, opening: null });
+                  }}
+                  onRemove={removeOpening}
+                  onClose={() => setHouseOn(null)}
+                />
+              )}
               {selected && doc.surfaces.some((x) => x.id === selected) && (
                 <Selection
                   doc={doc}

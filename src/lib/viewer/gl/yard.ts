@@ -54,7 +54,7 @@ const STRUCTURES = ["House", "Garage", "Shed"];
 type Part =
   | { k: "fill"; first: number; count: number; depth: boolean }
   | { k: "pattern"; first: number; count: number; pts: [number, number][]; dots: boolean; spacing: number; col: Rgba }
-  | { k: "line"; pts: [number, number][]; y: number; closed: boolean; width: number; col: Rgba; dash?: [number, number]; depth: boolean }
+  | { k: "line"; pts: [number, number][]; y: number; closed: boolean; width: number; col: Rgba; dash?: [number, number]; depth: boolean; /** a mark over the yard, not the edge of something in it */ mark?: boolean }
   | { k: "removal"; x: number; z: number; r: number }
   | Basins;
 
@@ -193,11 +193,11 @@ export function buildYard(y: GLYard): YardShapes {
       if (f.kind === "Walkway") parts.push({ k: "pattern", first, count, pts: f.pts, dots: true, spacing: 8, col: verde(0.2) });
       else parts.push({ k: "pattern", first, count, pts: f.pts, dots: false, spacing: 8, col: verde(0.12) });
     } else {
-      parts.push({ k: "line", pts: f.pts, y: 0, closed: true, width: 1.2, col: verde(0.45), dash: [4, 3], depth: false });
+      parts.push({ k: "line", pts: f.pts, y: 0, closed: true, width: 1.2, col: verde(0.45), dash: [4, 3], depth: false, mark: true });
     }
   }
 
-  if (y.boundary.length >= 3) parts.push({ k: "line", pts: y.boundary, y: 0, closed: true, width: 1.6, col: verde(0.85), dash: [7, 4], depth: false });
+  if (y.boundary.length >= 3) parts.push({ k: "line", pts: y.boundary, y: 0, closed: true, width: 1.6, col: verde(0.85), dash: [7, 4], depth: false, mark: true });
   for (const r of y.removals) parts.push({ k: "removal", ...r });
 
   // Pools with a basin: in depth, so the house and the plants stand in
@@ -295,9 +295,10 @@ export type YardStep =
   | { k: "pattern"; first: number; count: number; dots: boolean; spacing: number; col: Rgba; box: [number, number, number] }
   | { k: "strokes"; first: number; count: number; depth: boolean };
 
-export function yardFrame(shapes: YardShapes, P: Project, ftPx: (x: number, z: number, r: number) => number, b: MeshBuilder): YardStep[] {
+export function yardFrame(shapes: YardShapes, P: Project, ftPx: (x: number, z: number, r: number) => number, b: MeshBuilder, marksOnly = false): YardStep[] {
   const steps: YardStep[] = [];
   for (const p of shapes.parts) {
+    if (marksOnly && p.k !== "removal" && !(p.k === "line" && p.mark)) continue;
     if (p.k === "basin") {
       steps.push(p);
     } else if (p.k === "fill") {

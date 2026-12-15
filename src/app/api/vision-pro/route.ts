@@ -12,6 +12,7 @@ import type { ProjectFileJSON } from "@/lib/viewer/types";
 import { poolAwareUpload, poolBlindUpload } from "@/lib/pool/sync";
 import { readPlan } from "@/lib/site-plan/plan";
 import { groundAt } from "@/lib/site-plan/design";
+import { keepLooks } from "@/lib/house/look";
 import { ANCHOR_STEPS } from "@/lib/markers";
 
 /** An ISO-8601 stamp the app sent, or null if it sent nothing usable. */
@@ -338,6 +339,7 @@ export async function POST(request: NextRequest) {
     projectJson = poolsSync
       ? poolAwareUpload(previous, upload)
       : poolBlindUpload(previous, upload, readPlan(prior?.blueprint_payload)?.pools ?? [], (p) => groundAt(upload, p));
+    projectJson = keepLooks(previous, projectJson as ProjectFileJSON, readPlan(prior?.blueprint_payload)?.houseLooks);
   }
 
   const updates: Record<string, unknown> = {};

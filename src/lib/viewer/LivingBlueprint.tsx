@@ -55,7 +55,11 @@ import { FS_N, FS_WIDTHS, FS_BATCH, FS_BATCHES, FS_TONES, growFirestick } from "
 import { type BoulderPlant, growBoulder } from "./bodies/boulder";
 import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CREASES, AZR_FLECKS, azrFleckFace, azrFleckSize, azrFleckLight, type AzRock, growAzRock } from "./bodies/azBoulder";
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
-import { createGLLayer, GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
+import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
+import { createViewLayer, isLight } from "./light/layer";
+import { FT } from "./light/yard";
+import { cornersOf, houseAt, housesOf, openingAt, type House, type HouseSpot } from "./light/pick";
+import { fitOpening, type OpeningKind } from "@/lib/house/look";
 import { convexHull } from "./gl/geom";
 import {
   symbolFor,
@@ -208,6 +212,25 @@ export type Designer3D = {
    *  nothing is picked, or while it's being dragged — for the buttons that
    *  float beside them. */
   onAnchor?: (at: { x0: number; y0: number; x1: number; y1: number } | null) => void;
+  houses?: HouseDesigner;
+};
+
+/** Picking a house, and the doors and windows on its walls. Offered only
+ *  where the 3D view can draw them. Houses go by their shape's id, in lower
+ *  case; a spot on a wall is metres along it (lib/house/look.ts). */
+export type HouseDesigner = {
+  /** Whether houses are standing with their roofs and doors: not until the
+   *  light's ready, and never on a computer that can't draw it. */
+  onLit: (lit: boolean) => void;
+  /** The house picked, and which of its doors and windows. */
+  picked: string | null;
+  opening: number | null;
+  /** What a click on a wall puts there. */
+  adding: OpeningKind | null;
+  onPick: (id: string | null) => void;
+  onOpening: (index: number | null) => void;
+  onAdd: (id: string, opening: { kind: OpeningKind; wall: number; at: number }) => void;
+  onSlide: (id: string, index: number, to: { wall: number; at: number }) => void;
 };
 
 export function LivingBlueprint({
@@ -306,6 +329,11 @@ export function LivingBlueprint({
     done: boolean;
   } | null>(null);
   const ghostRef = useRef<[number, number] | null>(null);
+  // Likewise on a house: the opening being slid along its walls, and the
+  // one about to be added under the cursor.
+  const litToldRef = useRef<boolean | null>(null);
+  const slideRef = useRef<{ id: string; index: number; kind: OpeningKind; wall: number; at: number; off: number; moved: boolean; done: boolean } | null>(null);
+  const wallGhostRef = useRef<{ id: string; wall: number; at: number; ok: boolean } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<HTMLCanvasElement>(null);
@@ -532,6 +560,19 @@ export function LivingBlueprint({
         eye[2] + (fw[2] + rt[2] * u - up[2] * v) * t,
       ];
     };
+    // Houses, for clicking on: they're solid in the lit view.
+    const houses = housesOf(scene, scene.looks);
+    const houseUnder = (sx: number, sy: number): HouseSpot | null => {
+      const u = (sx - W / 2) / focal;
+      const v = (sy - H / 2) / focal;
+      return houseAt(houses, eye, [0, 1, 2].map((i) => fw[i] + rt[i] * u - up[i] * v));
+    };
+    /** Whether a house stands between the eye and a spot. */
+    const hidden = (at: [number, number, number]) => {
+      const d = at.map((v, i) => v - eye[i]);
+      const s = houseAt(houses, eye, d);
+      return !!s && s.far < 1 - 1e-3;
+    };
     /** How many screen pixels a foot covers at a point on the ground.
      *
      *  Measured ACROSS the view, never along the world's X axis. Measuring
@@ -649,7 +690,7 @@ export function LivingBlueprint({
       if (gs.failed) return null;
       if (!gs.layer) {
         try {
-          gs.layer = createGLLayer(glCv);
+          gs.layer = createViewLayer(glCv, embed && !interactive);
         } catch (e) {
           console.warn("WebGL layer:", e);
           gs.layer = null;
@@ -657,6 +698,7 @@ export function LivingBlueprint({
         gs.failed = !gs.layer;
       }
       gs.layer?.resize(W, H, dpr);
+      if (isLight(gs.layer)) gs.layer.set(scene, scene.looks);
       return gs.layer;
     };
     // The yard as WebGL takes it; the same all this scene.
@@ -689,7 +731,7 @@ export function LivingBlueprint({
       removals: scene.removals,
     };
 
-    function drawExtruded(pts: [number, number][], hFt: number, label: string | null, t: number, body = true) {
+    function drawExtruded(pts: [number, number][], hFt: number, label: string | null, t: number, body = true, lit = false) {
       const quads = (body ? pts : [])
         .map((p, i) => {
           const q = pts[(i + 1) % pts.length];
@@ -727,7 +769,8 @@ export function LivingBlueprint({
         const s = P(gx, hFt, gz);
         ctx!.font = "500 10px ui-monospace, Menlo, monospace";
         ctx!.textAlign = "center";
-        ctx!.fillStyle = ink(0.45 + 0.2 * t);
+        // A house that looks like one needs no name on its roof.
+        ctx!.fillStyle = ink((0.45 + 0.2 * t) * (lit ? t : 1));
         ctx!.fillText(label.toUpperCase(), s[0], s[1]);
         ctx!.textAlign = "left";
       }
@@ -6107,6 +6150,11 @@ export function LivingBlueprint({
       }
       const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H }, glYard, glPlants, 1 - t);
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
+      const lit = glDrew && isLight(gl) && gl.lit;
+      if (lit !== litToldRef.current && designerRef.current?.houses) {
+        litToldRef.current = lit;
+        queueMicrotask(() => designerRef.current?.houses?.onLit(lit));
+      }
       if (!glDrew) drawGround(groundPts);
 
       /* hardscape areas */
@@ -6260,7 +6308,12 @@ export function LivingBlueprint({
       const items: { d: number; draw: () => void }[] = placed.map((inst) => ({
         d: P(inst.x, 0, inst.z)[2],
         draw: () => {
-          if (!lifted?.from.has(inst.id)) return drawInstance(inst, g, t, true);
+          if (!lifted?.from.has(inst.id)) {
+            // What's drawn here is over everything: nothing shows through a
+            // house it's behind.
+            if (lit && t < 0.5 && houses.length && hidden([inst.x, 0.2, inst.z]) && hidden([inst.x, matureOf(inst, g).h, inst.z])) return;
+            return drawInstance(inst, g, t, true);
+          }
           // Held up off the ground: the same drawing, raised on screen by
           // what a little height measures there.
           const lift = Math.min(3, Math.max(1.2, matureOf(inst, g).h * 0.2));
@@ -6306,12 +6359,52 @@ export function LivingBlueprint({
         const hFt = f.kind === "Shed" ? 8 : 9;
         items.push({
           d: P(fx, hFt / 2, fz)[2],
-          draw: () => drawExtruded(f.pts, hFt, f.label, t, !glDrew),
+          draw: () => drawExtruded(f.pts, hFt, f.label, t, !glDrew, lit),
         });
       }
       items.sort((a, b) => b.d - a.d);
       for (const it of items) it.draw();
+      if (lit) houseMarks();
       anchor(placed);
+    }
+
+    /** Round the picked door or window, and the one about to go in. */
+    function houseMarks() {
+      const d = designerRef.current?.houses;
+      if (!d) return;
+      const ring = (h: House | undefined, wall: number, kind: OpeningKind, at: number, color: string, fill?: string) => {
+        const w = h?.walls[wall];
+        // Nothing on a wall that's facing away.
+        if (!w || (w.a[0] / FT - eye[0]) * w.out[0] + (w.a[1] / FT - eye[2]) * w.out[1] >= 0) return;
+        ctx!.beginPath();
+        cornersOf(w, kind, at).forEach((c, i) => {
+          const s = P(c[0], c[1], c[2]);
+          if (i) ctx!.lineTo(s[0], s[1]);
+          else ctx!.moveTo(s[0], s[1]);
+        });
+        ctx!.closePath();
+        ctx!.lineJoin = "round";
+        if (fill) {
+          ctx!.fillStyle = fill;
+          ctx!.fill();
+        }
+        ctx!.strokeStyle = "rgba(255, 253, 246, 0.95)";
+        ctx!.lineWidth = 4.5;
+        ctx!.stroke();
+        ctx!.strokeStyle = color;
+        ctx!.lineWidth = 2;
+        ctx!.stroke();
+      };
+      const find = (id: string) => houses.find((h) => h.id === id);
+      const slide = slideRef.current;
+      if (slide?.moved) return ring(find(slide.id), slide.wall, slide.kind, slide.at, GOLD, "rgba(255, 253, 246, 0.35)");
+      const g = wallGhostRef.current;
+      if (d.adding && g) ring(find(g.id), g.wall, d.adding, g.at, g.ok ? verde(1) : CLAY, g.ok ? "rgba(255, 253, 246, 0.35)" : undefined);
+      if (d.picked && d.opening != null) {
+        const h = find(d.picked);
+        const o = h?.openings.find((q) => q.index === d.opening);
+        if (o) ring(h, o.wall, o.kind, o.at, GOLD);
+      }
     }
 
     /** How tall and how wide a plant is drawn, in feet. */
@@ -6415,6 +6508,34 @@ export function LivingBlueprint({
       const [mx, my] = canvasXY(e);
       return nearestAt(mx, my);
     };
+    /** The designer's houses, where this view can show them. */
+    const houseTools = () => {
+      const layer = glLayerRef.current?.layer;
+      return cur.planT < 0.5 && isLight(layer) && layer.lit ? (designerRef.current?.houses ?? null) : null;
+    };
+    /** What's under the cursor in the designer: a plant, or the house in
+     *  front of it. */
+    const under = (e: PointerEvent): { plant: ReturnType<typeof nearestAt>; spot: HouseSpot | null } => {
+      const plant = nearest(e);
+      const spot = houseTools() ? houseUnder(...canvasXY(e)) : null;
+      if (!plant || !spot) return { plant, spot };
+      const at = scene.instances.find((i) => i.id === plant.id);
+      return at && P(at.x, 0, at.z)[2] > spot.far + 0.5 ? { plant: null, spot } : { plant, spot: null };
+    };
+    /** Where a plant would go: the ground under the cursor, but not through
+     *  a house standing in front of it. */
+    const plantAt = (e: PointerEvent): [number, number] | null => {
+      const at = canvasXY(e);
+      return houseTools() && houseUnder(...at) ? null : groundAt(...at);
+    };
+    /** Where the opening being added would go, for the cursor here. */
+    const wallSpot = (e: PointerEvent, kind: OpeningKind) => {
+      const s = houseUnder(...canvasXY(e));
+      if (s?.wall == null) return null;
+      const wall = s.house.walls[s.wall];
+      const at = fitOpening(wall, s.house.openings.filter((o) => o.wall === s.wall), kind, s.at);
+      return { id: s.house.id, wall: s.wall, at: at ?? s.at, ok: at != null };
+    };
 
     const onDown = (e: PointerEvent) => {
       // A hand on the view takes over from the move into it.
@@ -6429,7 +6550,16 @@ export function LivingBlueprint({
       // buttons still pan.
       const d = designerRef.current;
       if (!d || d.placing || !stateRef.current.editing || e.button !== 0 || e.shiftKey || pointers.size > 1) return;
-      const hit = nearest(e);
+      const tools = houseTools();
+      if (tools?.adding) return;
+      const { plant: hit, spot } = under(e);
+      // The picked house's doors and windows slide along its walls.
+      const open = spot && tools?.picked === spot.house.id ? openingAt(spot) : null;
+      if (spot && open) {
+        slideRef.current = { id: spot.house.id, index: open.index, kind: open.kind, wall: open.wall, at: open.at, off: spot.at - open.at, moved: false, done: false };
+        cv!.style.cursor = "move";
+        return;
+      }
       const inst = hit ? scene.instances.find((i) => i.id === hit.id) : null;
       const g = inst ? groundAt(...canvasXY(e)) : null;
       if (!inst || !g) return;
@@ -6448,6 +6578,7 @@ export function LivingBlueprint({
     };
     const onLeave = () => {
       hoverRef.current = null;
+      wallGhostRef.current = null;
       ghostRef.current = null;
     };
     const onMove = (e: PointerEvent) => {
@@ -6455,9 +6586,24 @@ export function LivingBlueprint({
         const over = nearest(e);
         const d = designerRef.current;
         if (d?.placing) {
-          ghostRef.current = groundAt(...canvasXY(e));
+          ghostRef.current = plantAt(e);
           hoverRef.current = null;
           cv!.style.cursor = "crosshair";
+          return;
+        }
+        const tools = houseTools();
+        if (tools?.adding) {
+          const to = e.pointerType === "touch" ? null : wallSpot(e, tools.adding);
+          wallGhostRef.current = to;
+          hoverRef.current = null;
+          cv!.style.cursor = to ? (to.ok ? "copy" : "not-allowed") : "grab";
+          return;
+        }
+        wallGhostRef.current = null;
+        const { spot } = under(e);
+        if (spot) {
+          cv!.style.cursor = tools?.picked === spot.house.id && openingAt(spot) ? "move" : "pointer";
+          hoverRef.current = null;
           return;
         }
         const st = stateRef.current;
@@ -6468,6 +6614,16 @@ export function LivingBlueprint({
       }
       const prev = pointers.get(e.pointerId)!;
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      const slide = slideRef.current;
+      if (slide && !slide.done && pointers.size === 1) {
+        dragDist += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+        const s = dragDist >= 4 ? houseUnder(...canvasXY(e)) : null;
+        if (s?.wall == null || s.house.id !== slide.id) return;
+        const off = s.wall === slide.wall ? slide.off : 0;
+        const at = fitOpening(s.house.walls[s.wall], s.house.openings.filter((o) => o.wall === s.wall && o.index !== slide.index), slide.kind, s.at - off);
+        if (at != null) Object.assign(slide, { wall: s.wall, at, off, moved: true });
+        return;
+      }
       const drag = dragRef.current;
       if (drag && !drag.done && pointers.size === 1) {
         dragDist += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
@@ -6527,6 +6683,21 @@ export function LivingBlueprint({
       lastPinch = 0;
       lastMid = null;
       cv!.style.cursor = "grab";
+      const slide = slideRef.current;
+      if (slide && !slide.done) {
+        slide.done = true;
+        const tools = designerRef.current?.houses;
+        if (!slide.moved) {
+          slideRef.current = null;
+          tools?.onOpening(tools.opening === slide.index ? null : slide.index);
+          return;
+        }
+        tools?.onSlide(slide.id, slide.index, { wall: slide.wall, at: slide.at });
+        requestAnimationFrame(() => {
+          if (slideRef.current === slide) slideRef.current = null;
+        });
+        return;
+      }
       const drag = dragRef.current;
       if (drag && !drag.done) {
         drag.done = true;
@@ -6551,13 +6722,23 @@ export function LivingBlueprint({
       }
       const planting = designerRef.current;
       if (dragDist < 6 && planting?.placing) {
-        const g = groundAt(...canvasXY(e));
+        const g = plantAt(e);
         if (g) planting.onPlace(...sceneToLocal(scene, g[0], g[1]));
         return;
       }
+      const tools = stateRef.current.editing ? houseTools() : null;
+      if (dragDist < 6 && tools?.adding) {
+        const to = wallSpot(e, tools.adding);
+        if (to?.ok) tools.onAdd(to.id, { kind: tools.adding, wall: to.wall, at: to.at });
+        wallGhostRef.current = null;
+        return;
+      }
       if (dragDist < 6) {
-        const hit = nearest(e);
-        if (stateRef.current.editing) {
+        const { plant: hit, spot } = under(e);
+        if (tools && spot && !e.shiftKey) {
+          tools.onPick(spot.house.id);
+          tools.onOpening(openingAt(spot)?.index ?? null);
+        } else if (stateRef.current.editing) {
           onSelectRef.current?.(hit?.id ?? null, e.shiftKey);
         } else if (hit) {
           selectSpecies(hit.model);
@@ -6572,6 +6753,7 @@ export function LivingBlueprint({
       lastMid = null;
       cv!.style.cursor = "grab";
       if (dragRef.current && !dragRef.current.done) dragRef.current = null;
+      if (slideRef.current && !slideRef.current.done) slideRef.current = null;
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -6680,10 +6862,14 @@ export function LivingBlueprint({
       const st = stateRef.current;
       const dr = dragRef.current;
       const gh = ghostRef.current;
+      const hd = designerRef.current?.houses;
+      const sl = slideRef.current;
+      const wg = wallGhostRef.current;
       const showing = [
         cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
         W, H, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
+        hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
         rendererRef.current, glLayerRef.current?.layer?.materialRevision,
       ].join();
       const now = performance.now();
@@ -6701,6 +6887,9 @@ export function LivingBlueprint({
           draw(0);
           light = false;
         }
+        // The light settles for a moment after the view does.
+        const layer = glLayerRef.current?.layer;
+        if (W > 0 && H > 0 && isLight(layer)) layer.step();
       }
       raf = requestAnimationFrame(frame);
     };

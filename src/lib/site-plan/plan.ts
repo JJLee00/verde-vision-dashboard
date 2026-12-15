@@ -19,6 +19,7 @@ import type { MapOffset } from "@/lib/blueprint/trace";
 import { closestSize, plantForKey } from "@/lib/design-edit";
 import { STYLES } from "@/lib/surfaces";
 import type { PoolRecipe } from "@/lib/pool/design";
+import { BUILDINGS, parseLooks, type HouseLooks } from "@/lib/house/look";
 import { poolsOf } from "@/lib/pool/parse";
 
 /** The headset's FeatureType raw values (Boundarypoint.swift), in its order. */
@@ -190,6 +191,10 @@ export interface SitePlan {
    *  level ground (y = 0). Dashboard-only until the headset learns to
    *  place them (it ignores the key). */
   pools?: PoolRecipe[];
+  /** How each house looks in the 3D view, by its shape's id. Dashboard-only:
+   *  the headset shows the real house. After the walk it's kept on the
+   *  project (ProjectFileJSON.houseLooks). */
+  houseLooks?: HouseLooks;
   /** Derived from the rest for headsets that predate `features`. */
   candidate: BlueprintCandidate;
 }
@@ -540,6 +545,7 @@ export function parseDraft(raw: unknown): PlanDraft {
     typeof d.mainHouseId === "string" && features.some((x) => x.id === d.mainHouseId && x.type === "House")
       ? d.mainHouseId
       : undefined;
+  const houseLooks = parseLooks(d.houseLooks, new Set(features.filter((x) => BUILDINGS.includes(x.type)).map((x) => x.id.toLowerCase())));
   const offset = d.mapOffset;
   const mapOffset =
     offset && num(offset.east) && num(offset.north) && Math.hypot(offset.east, offset.north) <= 100
@@ -563,6 +569,7 @@ export function parseDraft(raw: unknown): PlanDraft {
     ...(plants.length ? { plants } : {}),
     ...(surfaces.length ? { surfaces } : {}),
     ...(pools.length ? { pools } : {}),
+    ...(houseLooks ? { houseLooks } : {}),
   };
 }
 

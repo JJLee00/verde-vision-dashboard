@@ -42,6 +42,11 @@ export async function publishRevision(
   // away remembered, so a headset that can't take pools from the desk
   // neither undoes the one nor brings back the other (lib/pool/sync.ts).
   const design = stampDeskPools(before, staged);
+  // Houses' looks are saved on their own as they're changed (saveHouseLooks),
+  // so the project's are newer than any this design was opened with.
+  const looks = (project.project_json as ProjectFileJSON | null)?.houseLooks;
+  delete design.houseLooks;
+  if (looks) design.houseLooks = looks;
   const summary = summarize(diffDesign(before, design));
 
   // The revision is assigned HERE, not when the draft was created. A headset

@@ -217,7 +217,10 @@ export function sameDesign(
   b: ProjectFileJSON | null | undefined
 ): boolean {
   if (!a || !b) return false;
-  return canonical(a) === canonical(b);
+  // How a house is drawn at the desk isn't the design, and is saved without
+  // a version of its own.
+  const design = (d: ProjectFileJSON) => canonical({ ...d, houseLooks: undefined });
+  return design(a) === design(b);
 }
 
 export function isEmptyChangeSet(changes: ChangeSet): boolean {

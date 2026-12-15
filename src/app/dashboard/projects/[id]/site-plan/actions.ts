@@ -16,6 +16,7 @@ import {
 } from "@/lib/site-plan/plan";
 import { sheetDesign } from "@/lib/site-plan/sheet-design";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
+import { BUILDINGS, parseLooks } from "@/lib/house/look";
 
 // The site plan builder's server side: save the plan, or clear it. Server
 // actions rather than an API route: these run as the signed-in designer, so
@@ -160,6 +161,48 @@ export async function clearSitePlan(projectId: string): Promise<{ ok: true } | F
   await removeTile(supabase, readPlan(before?.blueprint_payload)?.planImage?.path ?? null);
   revalidatePath(`/dashboard/projects/${projectId}`);
   return { ok: true };
+}
+
+/**
+ * How the houses look in the 3D view, for a design the headset holds. Saved
+ * as they're changed, like the plan is before the walk, and not published:
+ * no headset is sent them, so they'd be a revision with nothing in it.
+ *
+ * They live in the design's own column, so this only writes over the very
+ * design it read. One that a headset or a publish replaced in between is
+ * read again, and theirs is kept.
+ */
+export async function saveHouseLooks(projectId: string, looks: unknown): Promise<{ ok: true } | Failure> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: row, error: readError } = await supabase
+      .from("projects")
+      .select("project_json, project_json_updated_at")
+      .eq("id", projectId)
+      .single();
+    const design = row?.project_json as ProjectFileJSON | null;
+    if (readError || !row || !design) return { ok: false, error: "Project not found." };
+    const houses = (design.featurePolygons ?? []).filter((f) => BUILDINGS.includes(f.featureType));
+    // None is kept as none, not left out: the walk's upload takes the plan's
+    // only when the project has never had its own.
+    const houseLooks = parseLooks(looks, new Set(houses.map((f) => f.id.toLowerCase()))) ?? {};
+    const write = supabase
+      .from("projects")
+      .update({ project_json: { ...design, houseLooks } })
+      .eq("id", projectId);
+    const stamp = row.project_json_updated_at as string | null;
+    const { data: wrote, error } = await (stamp ? write.eq("project_json_updated_at", stamp) : write.is("project_json_updated_at", null)).select("id");
+    if (error) return { ok: false, error: error.message };
+    if (wrote?.length) {
+      revalidatePath(`/dashboard/projects/${projectId}`);
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: "The project is being updated. Try again in a moment." };
 }
 
 /**

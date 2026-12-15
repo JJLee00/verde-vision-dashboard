@@ -29,13 +29,18 @@ export type GLView = {
   H: number;
 };
 
+/** One part of the picture, for a renderer that puts it together itself
+ *  (viewer/light): the yard, only the marks drawn over it (the property
+ *  line, plants to come out, dashed outlines), or the plants. */
+export type GLPart = "yard" | "marks" | "plants";
+
 export type GLLayer = {
   /** What the browser draws WebGL with: a graphics card, or software. */
   gpu: string;
   readonly materialRevision: number;
   resize(W: number, H: number, dpr: number): void;
   /** False when it can't (the context was lost): the canvas draws it all. */
-  draw(view: GLView, yard: GLYard, plants: GLPlant[], bodyA: number): boolean;
+  draw(view: GLView, yard: GLYard, plants: GLPlant[], bodyA: number, part?: GLPart): boolean;
   dispose(): void;
 };
 
@@ -1050,14 +1055,18 @@ void main() {
 
 type Uniforms = Record<string, WebGLUniformLocation | null>;
 
-export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
-  const gl = cv.getContext("webgl2", {
-    antialias: true,
-    alpha: false,
-    depth: true,
-    stencil: true,
-    powerPreference: "high-performance",
-  });
+/** `host` is the context of a renderer this draws inside of; without one it
+ *  has the canvas to itself. */
+export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingContext): GLLayer | null {
+  const gl =
+    host ??
+    cv.getContext("webgl2", {
+      antialias: true,
+      alpha: false,
+      depth: true,
+      stencil: true,
+      powerPreference: "high-performance",
+    });
   if (!gl) return null;
 
   const info = gl.getExtension("WEBGL_debug_renderer_info");
@@ -1413,7 +1422,7 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
         cv.height = h;
       }
     },
-    draw(view, yard, list, bodyA) {
+    draw(view, yard, list, bodyA, part) {
       if (lost || gl.isContextLost()) return false;
       const { eye, rt, up, fw, focal, W, H } = view;
       const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1568,6 +1577,7 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       };
 
       /* the yard */
+      if (part !== "plants") {
       if (yardShapes?.src !== yard) {
         const key = yardKey(yard);
         if (yardShapes?.key === key) yardShapes.src = yard;
@@ -1599,7 +1609,7 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
           yardShapes = { src: yard, key, shapes, card: upload(shapes.built) };
         }
       }
-      const { shapes, card } = yardShapes;
+      const { shapes, card } = yardShapes!;
       const ib = card.wide ? 4 : 2;
       const it = card.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
       bind(fill);
@@ -1613,6 +1623,7 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       gl.depthMask(false);
       // The ground: its outline filled into the stencil, the square over
       // it where that's set, and the grid.
+      if (part !== "marks") {
       gl.enable(gl.STENCIL_TEST);
       gl.colorMask(false, false, false, false);
       gl.stencilFunc(gl.ALWAYS, 0, 1);
@@ -1629,9 +1640,10 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
       gl.drawElements(gl.LINES, shapes.ground.grid[1], it, shapes.ground.grid[0] * ib);
       gl.disable(gl.STENCIL_TEST);
       gl.clear(gl.STENCIL_BUFFER_BIT);
+      }
 
       const sb = new MeshBuilder();
-      const steps: YardStep[] = yardFrame(shapes, P, ftPx, sb);
+      const steps: YardStep[] = yardFrame(shapes, P, ftPx, sb, part === "marks");
       const sbytes = sb.finish().strokes;
       gl.bindVertexArray(yardStrokeVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, yardStrokes);
@@ -1719,6 +1731,11 @@ export function createGLLayer(cv: HTMLCanvasElement): GLLayer | null {
           if (st.depth) gl.enable(gl.DEPTH_TEST);
           strokes(st.count, nextMark());
         }
+      }
+      }
+      if (part === "yard" || part === "marks") {
+        gl.bindVertexArray(null);
+        return true;
       }
 
       bind(fill);

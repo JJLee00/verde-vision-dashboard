@@ -9,6 +9,7 @@ import { speciesMeta, type SpeciesMeta } from "./catalog";
 import { poolCover, surfaceLabelSpot, surfaceSqFtLessPools, tidyRing } from "@/lib/pools";
 import { poolOf } from "@/lib/pool/parse";
 import { basinOf, type Basin } from "@/lib/pool/basin";
+import { parseLooks, type HouseLooks } from "@/lib/house/look";
 
 export const YOUNG_FACTOR = 0.45;
 
@@ -26,7 +27,13 @@ export type Instance = {
   containerType: string | null;
 };
 
-export type Poly = { pts: [number, number][]; label: string; kind: string };
+export type Poly = {
+  pts: [number, number][];
+  label: string;
+  kind: string;
+  /** A feature's own id, as it's stored. */
+  id?: string;
+};
 
 /** A pool's basin in the scene's feet: its shapes turned north-up, its
  *  heights in feet (see Basin). */
@@ -50,6 +57,10 @@ export type ScenePool = {
   /** "POOL · 3' 6"–6' DEEP" */
   label: string;
   basin?: SceneBasin;
+  /** The same basin before it's filled, for a renderer that does its own
+   *  water (viewer/light). Absent for a pool still being built, whose
+   *  `basin` is already dry. */
+  dry?: SceneBasin;
 };
 
 export type Scene = {
@@ -66,6 +77,8 @@ export type Scene = {
   // The turn that puts north up, radians: the scene's (x, z) is the
   // project's metres in feet, turned by it. See sceneToLocal.
   phi: number;
+  /** How each house looks in 3D, by its feature's id in lower case. */
+  looks?: HouseLooks;
 };
 
 /** A point in the scene back in the project's own metres, the frame its
@@ -131,6 +144,7 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
   const features: Poly[] = (project.featurePolygons ?? [])
     .filter((f) => f.isClosed !== false && f.vertices.length >= 3)
     .map((f) => ({
+      id: f.id,
       pts: f.vertices.map((v) => toPlan(v.positionX, v.positionZ)),
       label: f.featureType === "Other" ? f.customLabel || "Other" : f.featureType,
       kind: f.featureType,
@@ -163,10 +177,15 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
 
   // Pools, from the drawing the headset uploads with each; and the basin,
   // from the recipe, where it has one.
-  const basinIn = (raw: unknown): { basin?: SceneBasin } => {
+  const basinIn = (raw: unknown): { basin?: SceneBasin; dry?: SceneBasin } => {
     const recipe = poolOf(raw);
-    const b = typeof recipe === "string" ? null : basinOf(recipe);
+    if (typeof recipe === "string") return {};
+    const b = basinOf(recipe);
     if (!b) return {};
+    const empty = b.water.length ? basinOf(recipe, true) : null;
+    return { basin: placed(b), ...(empty ? { dry: placed(empty) } : {}) };
+  };
+  const placed = (b: Basin): SceneBasin => {
     const pos = b.pos.slice();
     for (let i = 0; i < pos.length; i += 3) {
       const [x, z] = toPlan(pos[i], pos[i + 2]);
@@ -176,13 +195,11 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
     }
     const plan = (ring: [number, number][]) => ring.map(([x, z]) => toPlan(x, z));
     return {
-      basin: {
-        ...b,
-        pos,
-        holes: b.holes.map(plan),
-        rooms: b.rooms.map(plan),
-        lines: b.lines.map((l) => ({ ...l, pts: plan(l.pts), y: l.y * METERS_TO_FEET })),
-      },
+      ...b,
+      pos,
+      holes: b.holes.map(plan),
+      rooms: b.rooms.map(plan),
+      lines: b.lines.map((l) => ({ ...l, pts: plan(l.pts), y: l.y * METERS_TO_FEET })),
     };
   };
   const ring = (pts: number[][]) => tidyRing(pts.map(([x, z]) => toPlan(x, z)));
@@ -245,7 +262,7 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
     20
   );
 
-  return { instances, boundary, features, hardscape, pools, removals, center, radius, phi };
+  return { instances, boundary, features, hardscape, pools, removals, center, radius, phi, looks: parseLooks(project.houseLooks) };
 }
 
 export type RailRow = {

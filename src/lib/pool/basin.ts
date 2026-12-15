@@ -21,6 +21,11 @@ import { earcut } from "@/lib/viewer/gl/geom";
 
 export type Rgba = [number, number, number, number];
 
+/** What a vertex is made of, for a renderer that does its own light. */
+export const MADE = { plaster: 0, tile: 1, stone: 2, water: 3 } as const;
+/** A colour that remembers what it's the colour of, before it was lit. */
+type Tone = Rgba & { made?: number; plain?: Rgba };
+
 export type Basin = {
   /** x, y, z a vertex. */
   pos: number[];
@@ -29,6 +34,9 @@ export type Basin = {
   stoneUV?: Record<number, XZ>;
   /** r, g, b, a a vertex. */
   col: number[];
+  /** The same without the light: r, g, b a vertex, and what it's made of
+   *  (MADE). The lit 3D view (viewer/light) lights it itself. */
+  raw: number[];
   /** Triangles, three indices each: seen only down the hole; standing
    *  above the ground; the pool's water (only where no hot tub stands);
    *  a spillway's water under the ground (anywhere down the pool's hole);
@@ -72,7 +80,13 @@ const SUN: XZ = (() => {
 const facing = (n: XZ) => 0.74 + 0.22 * dot(n, SUN);
 
 const hex = (h: string): Rgba => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
-const lit = (c: Rgba, k: number): Rgba => [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), c[3]];
+const lit = (c: Tone, k: number): Rgba => {
+  const out: Tone = [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), c[3]];
+  out.made = c.made;
+  out.plain = c.plain ?? c;
+  return out;
+};
+const madeOf = (c: Rgba, made: number): Rgba => Object.assign(c, { made });
 
 /** The pool's surfaces, by how deep: the water's colour over its pebble
  *  when it's done, the bare shell while it's being built. */
@@ -84,7 +98,7 @@ function palette(pool: PoolRecipe, dry: boolean) {
   const shallow = dry ? mixHex(pebble, "#ffffff", .4) : done ? water.shallow : SHELL[0];
   const deep = dry ? mixHex(pebble, "#ffffff", .16) : done ? water.deep : SHELL[1];
   const plaster = (y: number) => hex(mixHex(shallow, deep, Math.min(Math.max((WATER_Y - y) / 2.4, 0), 1)));
-  const tile = hex(TILES[fin.tile][1]);
+  const tile = madeOf(hex(TILES[fin.tile][1]), MADE.tile);
   return {
     done,
     finished: done || dry,
@@ -93,9 +107,9 @@ function palette(pool: PoolRecipe, dry: boolean) {
     /** The band under the coping: tile when it's done, plaster before. */
     band: (y: number) => (!done && !dry ? plaster(y) : y > TILE_TOP ? lit(tile, 0.78) : tile),
     tile,
-    stone: hex(copingColor(pool)),
+    stone: madeOf(hex(copingColor(pool)), MADE.stone),
     /** The water's face: the deep water's colour, seen through. */
-    water: [...hex(water.deep).slice(0, 3), 100] as Rgba,
+    water: madeOf([...hex(water.deep).slice(0, 3), 100] as Rgba, MADE.water),
     /** Falling water: white where it's thick. */
     spill: hex(mixHex(water.shallow, "#ffffff", 0.45)).slice(0, 3) as [number, number, number],
   };
@@ -112,12 +126,14 @@ export function basinOf(pool: PoolRecipe, dry = false): Basin | null {
   const pal = palette(pool, dry);
   const inPool = insideOf(o.points.map((q) => q.p));
 
-  const out: Basin = { pos: [], col: [], under: [], over: [], water: [], spill: [], tubUnder: [], tubOver: [], holes: [], rooms: [], lines: [] };
+  const out: Basin = { pos: [], col: [], raw: [], under: [], over: [], water: [], spill: [], tubUnder: [], tubOver: [], holes: [], rooms: [], lines: [] };
   /** A vertex at a spot in the pool's frame. */
   const vert = (p: XZ, y: number, col: Rgba) => {
     const q = add(p, c);
     out.pos.push(q[0], y, q[1]);
     out.col.push(Math.round(col[0]), Math.round(col[1]), Math.round(col[2]), col[3]);
+    const { plain = col, made = MADE.plaster } = col as Tone;
+    out.raw.push(plain[0], plain[1], plain[2], made);
     return out.pos.length / 3 - 1;
   };
   const yOf = (i: number) => out.pos[i * 3 + 1];

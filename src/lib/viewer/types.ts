@@ -1,3 +1,4 @@
+import type { HouseLooks } from "@/lib/house/look";
 // TypeScript mirror of the Vision Pro app's ProjectFile (Swift, Codable).
 // Only the fields the living-blueprint viewer reads are typed here; the
 // stored jsonb keeps everything the app sent.
@@ -124,6 +125,10 @@ export type ProjectFileJSON = {
   // deleted at the desk, so a headset that hasn't heard never brings one
   // back.
   poolsRemoved?: string[] | null;
+  // Also the dashboard's alone: how each house looks in the 3D view — its
+  // roof, colours, doors and windows — by its feature's id in lower case
+  // (lib/house/look.ts). The headset shows the real house.
+  houseLooks?: HouseLooks | null;
   removalMarkers?: RemovalMarkerJSON[] | null;
   // Registered alignment plates (MarkerRegistration in the app): "A" … "F",
   // at a local [x, y, z]. The blueprint marks where each one is mounted.
