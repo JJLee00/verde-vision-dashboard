@@ -9,6 +9,7 @@
 // meshes, lighting, or textures, so three.js would be dead weight. If we
 // ever want real 3D assets in the browser, that's the moment to switch.
 
+import { finish, newGrowth, risenBy, sinkAll, sprout, sproutAll, upOf, type Growth } from "./grow";
 import {
   useCallback,
   useEffect,
@@ -175,6 +176,10 @@ export type LivingBlueprintProps = {
    *  the site plan's 2D sheet showed it, then down into 3D over the same
    *  ground. Read once, when the view opens. */
   openFrom?: CameraSpot | null;
+  /** It has everything it needs and is on its way in from `openFrom`. */
+  onOpening?: () => void;
+  /** Get ready, but stay flat until it's let go. */
+  hold?: boolean;
   /** The way back to 2D (`CameraHandle.flatten`). */
   cameraRef?: React.Ref<CameraHandle>;
   /** "webgl", the default, draws the yard and the plants it knows on the
@@ -213,6 +218,10 @@ export type Designer3D = {
    *  float beside them. */
   onAnchor?: (at: { x0: number; y0: number; x1: number; y1: number } | null) => void;
   houses?: HouseDesigner;
+  /** A surface was clicked, by its id. */
+  onSurface?: (id: string) => void;
+  /** The one picked: outlined on the ground. */
+  surface?: string | null;
 };
 
 /** Picking a house, and the doors and windows on its walls. Offered only
@@ -252,6 +261,8 @@ export function LivingBlueprint({
   editorPanel,
   designer = null,
   openFrom = null,
+  onOpening,
+  hold = false,
   cameraRef,
   renderer = "webgl",
 }: LivingBlueprintProps) {
@@ -296,6 +307,9 @@ export function LivingBlueprint({
     center?: [number, number];
     // It has opened from `openFrom` already.
     opened?: boolean;
+    // Lying flat, waiting for the light before it sets off — till then.
+    waiting?: number;
+    growth: Growth;
   } | null>(null);
 
   const hoverRef = useRef<string | null>(null);
@@ -308,6 +322,12 @@ export function LivingBlueprint({
   const designerRef = useRef(designer);
   // Only the first counts: the camera is made once.
   const openFromRef = useRef(openFrom);
+  const onOpeningRef = useRef(onOpening);
+  const holdRef = useRef(hold);
+  useEffect(() => {
+    if (holdRef.current && !hold && camRef.current?.waiting != null) camRef.current.waiting = performance.now() + 2200;
+    holdRef.current = hold;
+  }, [hold]);
   const flattenRef = useRef<CameraHandle["flatten"] | null>(null);
   useImperativeHandle(cameraRef, () => ({ flatten: (north) => flattenRef.current?.(north) ?? null }), []);
   useEffect(() => {
@@ -419,6 +439,7 @@ export function LivingBlueprint({
         cur: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panZ: 0 },
         tgt: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panZ: 0 },
         saved3d: { ...V3D },
+        growth: newGrowth(),
       };
     }
     const cam = camRef.current;
@@ -448,12 +469,24 @@ export function LivingBlueprint({
       cam.tween = {
         from: flat,
         to: { ...flat, el: V3D.el, dist: V3D.dist, fov: V3D.fov, planT: 0 },
-        // A beat to fade in over the sheet first.
-        start: performance.now() + 180,
-        dur: 750,
+        // Not until the light's ready: then straight from the plan into it.
+        start: Infinity,
+        dur: 1500,
         hold: from.pxPerM / METERS_TO_FEET,
       };
+      cam.waiting = performance.now() + 2200;
+      if (!reducedMotion) {
+        cam.growth.yard = { start: Infinity };
+        for (const p of scene.instances) sprout(cam.growth, p.id, Infinity, 1);
+      }
     }
+    // One planted since comes up where it was put.
+    const growth = cam.growth;
+    if (growth.seen && growth.until !== Infinity && !reducedMotion)
+      for (const p of scene.instances) if (!growth.seen.has(p.id)) sprout(growth, p.id, performance.now() + 30, 460);
+    growth.seen = new Set(scene.instances.map((p) => p.id));
+    let clock = performance.now();
+    const upNow = (id: string) => upOf(growth, id, clock);
     // A camera carried over from before panning existed has no offset.
     for (const v of [cam.cur, cam.tgt]) {
       if (!Number.isFinite(v.panX)) v.panX = 0;
@@ -5782,6 +5815,8 @@ export function LivingBlueprint({
       const { meta } = inst;
       const { sel, hover } = picksOf(inst);
       const grows = !["boulder", "poolPrefab", "light"].includes(meta.kind);
+      const rising = clock < growth.until && meta.kind !== "poolPrefab";
+      const up = rising ? upNow(inst.id) : 1;
       const gr = grows ? g : 1;
       const stroke = sel || hover ? GOLD : verde(0.85);
       const fill = sel ? gold(0.14) : hover ? gold(0.07) : verde(0.08);
@@ -5802,8 +5837,10 @@ export function LivingBlueprint({
       //   A pool has no plan symbol of its own — its footprint IS the body,
       //   so it stays drawn. A light's cone is the only thing showing where
       //   the fixture aims, so the cone stays too.
-      const bodyA = meta.kind === "poolPrefab" ? 1 : 1 - t;
-      const markA = meta.kind === "light" ? 1 : t;
+      //   On the way in, the mark stays on the ground until its plant comes
+      //   up out of it; on the way out, the plant goes back down into it.
+      const bodyA = meta.kind === "poolPrefab" ? 1 : rising ? (up > 0.01 ? 1 : 0) : 1 - t;
+      const markA = meta.kind === "light" ? 1 : rising ? Math.max(0, 1 - up * 1.6) : t;
 
       ctx!.globalAlpha = bodyA * fade;
       const body = () => {
@@ -6101,6 +6138,11 @@ export function LivingBlueprint({
       picked = new Set(stateRef.current.picks ? stateRef.current.picks.split(",") : []);
       const t = cur.planT;
       const g = cur.growth;
+      clock = performance.now();
+      const growing = clock < growth.until;
+      // On the way in or out the light's there from straight above: the
+      // sheet turns into the sunlit yard, and then the view comes down.
+      const arriving = growing && cam.waiting == null;
       ctx!.clearRect(0, 0, W, H);
       hits.length = 0;
 
@@ -6144,11 +6186,13 @@ export function LivingBlueprint({
             lw: sel ? 2 : hover ? 1.8 : 1.4,
             g,
             scale: inst.scale,
-            planBody: inst.meta.kind === "poolPrefab",
+            planBody: inst.meta.kind === "poolPrefab" || growing,
+            up: inst.meta.kind === "poolPrefab" ? 1 : upNow(inst.id),
           });
         }
       }
-      const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H }, glYard, glPlants, 1 - t);
+      if (isLight(gl)) gl.rise(growing ? risenBy(growth, clock) : Infinity);
+      const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H }, glYard, glPlants, arriving ? 1 : 1 - t);
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
       const lit = glDrew && isLight(gl) && gl.lit;
       if (lit !== litToldRef.current && designerRef.current?.houses) {
@@ -6205,7 +6249,7 @@ export function LivingBlueprint({
       }
 
       /* surface and pool names, over the pools */
-      if (t > 0.5) {
+      if (t > 0.5 && !arriving) {
         ctx!.font = "500 10px ui-monospace, Menlo, monospace";
         ctx!.textAlign = "center";
         for (const hs of scene.hardscape) {
@@ -6263,7 +6307,7 @@ export function LivingBlueprint({
           ctx!.stroke();
           ctx!.setLineDash([]);
         }
-        if (t > 0.5 && f.kind !== "Pool") {
+        if (t > 0.5 && !arriving && f.kind !== "Pool") {
           const [lx, lz] = centroid(f.pts);
           const s = P(lx, 0.02, lz);
           ctx!.font = "500 10px ui-monospace, Menlo, monospace";
@@ -6295,6 +6339,20 @@ export function LivingBlueprint({
         ctx!.beginPath();
         ctx!.moveTo(s[0] - d, s[1] - d * 0.5);
         ctx!.lineTo(s[0] + d, s[1] + d * 0.5);
+        ctx!.stroke();
+      }
+
+      /* the picked surface */
+      const on = designerRef.current?.surface;
+      const lying = on && scene.hardscape.find((h) => h.id?.toLowerCase() === on.toLowerCase());
+      if (lying && t < 0.5) {
+        pathPoly(lying.pts);
+        ctx!.lineJoin = "round";
+        ctx!.strokeStyle = "rgba(255,250,238,.9)";
+        ctx!.lineWidth = 4;
+        ctx!.stroke();
+        ctx!.strokeStyle = GOLD;
+        ctx!.lineWidth = 2;
         ctx!.stroke();
       }
 
@@ -6538,11 +6596,19 @@ export function LivingBlueprint({
     };
 
     const onDown = (e: PointerEvent) => {
-      // A hand on the view takes over from the move into it.
+      // A hand on the view takes over from the move into it, and what was
+      // still building itself is there at once.
+      if (cam.tween && stateRef.current.mode === "3d" && cam.waiting == null) {
+        for (const k of TWEENED) cur[k] = tgt[k] = cam.tween.to[k];
+        cur.zoom = tgt.zoom = (cam.tween.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / (H / 2);
+      }
       cam.tween = undefined;
+      const skipped = growth.until !== Infinity && performance.now() < growth.until && growth.yard != null;
+      if (growth.until !== Infinity) finish(growth);
       cv!.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
-      dragDist = 0;
+      // That press did its job: it isn't also a click on the yard.
+      dragDist = skipped ? 100 : 0;
       cv!.style.cursor = "grabbing";
       // In the designer, pressing on a picked plant takes hold of it, not
       // the view; pressing any other plant orbits as usual, and a click
@@ -6738,6 +6804,9 @@ export function LivingBlueprint({
         if (tools && spot && !e.shiftKey) {
           tools.onPick(spot.house.id);
           tools.onOpening(openingAt(spot)?.index ?? null);
+        } else if (stateRef.current.editing && !hit && !e.shiftKey && designerRef.current?.onSurface && surfaceUnder(e)) {
+          tools?.onPick(null);
+          designerRef.current.onSurface(surfaceUnder(e)!);
         } else if (stateRef.current.editing) {
           onSelectRef.current?.(hit?.id ?? null, e.shiftKey);
         } else if (hit) {
@@ -6746,6 +6815,22 @@ export function LivingBlueprint({
           setSelected(null);
         }
       }
+    };
+    /** The surface under the pointer, unless a pool's cut out of it there. */
+    const surfaceUnder = (e: PointerEvent) => {
+      const g = groundAt(...canvasXY(e));
+      if (!g) return null;
+      const in_ = (pts: [number, number][]) => {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [ax, az] = pts[i];
+          const [bx, bz] = pts[j];
+          if (az > g[1] !== bz > g[1] && g[0] < ax + ((bx - ax) * (g[1] - az)) / (bz - az)) inside = !inside;
+        }
+        return inside;
+      };
+      if (scene.pools.some((p) => in_(p.stone))) return null;
+      return scene.hardscape.findLast((h) => in_(h.pts))?.id ?? null;
     };
     const onCancel = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
@@ -6805,10 +6890,14 @@ export function LivingBlueprint({
       cam.tween = {
         from: now,
         to: { ...now, az: cur.az + turn, el: VPLAN.el, dist: VPLAN.dist, fov: VPLAN.fov, planT: 1 },
-        start: performance.now(),
-        dur: 650,
+        // The plants go back into their marks as it starts up.
+        start: performance.now() + (reducedMotion ? 0 : 220),
+        dur: 800,
         hold,
       };
+      cam.waiting = undefined;
+      if (!reducedMotion)
+        sinkAll(growth, scene.instances.map((p) => ({ id: p.id, far: Math.min(1, Math.max(0, 1 - P(p.x, 0, p.z)[1] / H)) })), performance.now());
       const at = sceneToLocal(scene, cx + cur.panX, cz + cur.panZ);
       return { at, pxPerM: hold * METERS_TO_FEET };
     };
@@ -6846,6 +6935,25 @@ export function LivingBlueprint({
         lastMode = m;
       }
       tgt.growth = 1;
+      // Flat over the sheet until the light's ready, so it goes in once, in
+      // one move, rather than in the plan's colours and then in its own.
+      if (cam.waiting != null && H > 0 && drawn) {
+        const layer = glLayerRef.current?.layer;
+        if (!holdRef.current && (performance.now() > cam.waiting || (isLight(layer) ? layer.ready : layer === null))) {
+          cam.waiting = undefined;
+          const start = performance.now() + 170;
+          if (cam.tween) cam.tween.start = start;
+          if (!reducedMotion) {
+            const back = (p: Instance) => P(p.x, 0, p.z)[1] / H;
+            sproutAll(
+              growth,
+              scene.instances.map((p) => ({ id: p.id, tall: matureOf(p, 1).h, far: Math.min(1, Math.max(0, 1 - back(p))) })),
+              start,
+            );
+          }
+          onOpeningRef.current?.();
+        }
+      }
       const tw = cam.tween;
       if (tw && H > 0) {
         const u = reducedMotion ? 1 : Math.min(1, Math.max(0, (performance.now() - tw.start) / tw.dur));
@@ -6869,8 +6977,9 @@ export function LivingBlueprint({
         cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
         W, H, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
-        hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
+        designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
         rendererRef.current, glLayerRef.current?.layer?.materialRevision,
+        performance.now() < growth.until && cam.waiting == null ? performance.now() : 0,
       ].join();
       const now = performance.now();
       if (W > 0 && H > 0 && showing !== drawn) {

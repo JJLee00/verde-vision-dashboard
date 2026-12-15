@@ -166,6 +166,7 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
         .replace(/^./, (c) => c.toUpperCase());
       const spot = surfaceLabelSpot(h.vertices, cover);
       return {
+        id: h.id,
         pts,
         label,
         kind: h.style,

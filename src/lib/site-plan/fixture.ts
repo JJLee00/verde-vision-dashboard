@@ -112,6 +112,58 @@ export const FIXTURE_DESIGNED: SitePlan = {
   ],
 };
 
+/** A fuller planting, in masses, to try the look of a real design on. */
+const masses: [string, string, [number, number][]][] = [
+  ["purple lantana", "5g", [[-14.6, -12.4], [-13.1, -11.6], [-14.9, -10.6], [-13.3, -9.7], [-14.4, -8.6], [-12.4, -10.5]]],
+  ["texas sage", "5g", [[-14.3, -5.6], [-12.4, -4.4], [-14.5, -3.0], [-12.6, -1.6], [-14.3, -0.2]]],
+  ["yellow lantana", "5g", [[-14.8, 3.2], [-13.2, 3.9], [-14.5, 5.1], [-12.7, 5.5], [-13.9, 6.8], [-12.2, 7.2]]],
+  ["blue glow agave", "5g", [[-12.4, 9.4], [-13.8, 10.1], [-12.7, 11.2], [-14.3, 11.7], [-13.1, 12.8]]],
+  ["red bird of paradise", "5g", [[-13.6, 16.2], [-12.6, 18.4], [-14.2, 19.4], [-10.8, 19.8]]],
+  ["yellow lantana", "5g", [[-8.2, 20.1], [-6.6, 20.7], [-5.1, 19.9], [-3.6, 20.6]]],
+  ["purple lantana", "5g", [[-1.7, 20.1], [-0.1, 20.8], [1.4, 19.9], [2.9, 20.6], [4.4, 19.9]]],
+  ["golden barrel cactus", "15g", [[6.9, 19.2], [7.8, 20.1], [8.5, 19.1], [9.2, 20.2], [7.2, 20.8]]],
+  ["red yucca", "5g", [[-9, -16.1], [-7.8, -17], [-9.4, -17.8], [-7.2, -15.5], [-6, -16.6]]],
+  ["golden barrel cactus", "15g", [[-12.5, -20.2], [-11.4, -20.8], [-10.4, -20], [-9.2, -20.7], [-11.5, -19.3]]],
+  ["white dawn lantana", "5g", [[0.2, -16], [-1, -17.3], [0.4, -18.4], [-1, -19.8], [0.6, -20.6]]],
+  ["blue glow agave", "5g", [[10.4, -20.4], [11.7, -20.9], [12.9, -20.1], [14.2, -20.7]]],
+  ["texas sage", "5g", [[13.7, -8.4], [12.2, -6.7], [13.9, -5.1], [12.4, -3.4]]],
+  ["yellow bells", "5g", [[13.7, 1.6], [13.9, 4.3], [13.6, 7.1]]],
+  ["agave americana", "5g", [[13.5, 11.4], [14.2, 13.6]]],
+];
+export const FIXTURE_MASSED: SitePlan = {
+  ...FIXTURE_DESIGNED,
+  underlay: { ...FIXTURE_DESIGNED.underlay, designOpacity: 0 },
+  plants: [
+    plant(1, "blue palo verde", '24" Box', -12.6, -17.2),
+    plant(2, "honey mesquite", '24" Box', 12.2, -16.4),
+    plant(3, "mulga", '36" Box', 13.4, 17.2),
+    plant(4, "chaste tree", '24" Box', -14, 14.4),
+    ...masses.flatMap(([key, size, at], k) => at.map(([x, z], i) => plant(5 + k * 8 + i, key, size, x, z))),
+  ].map((p, i) => ({ ...p, id: `00000000-0000-4000-8000-0000000003${i.toString(16).padStart(2, "0")}` })),
+  surfaces: [
+    {
+      id: pid(50),
+      style: "Artificial Turf",
+      shape: "area",
+      points: [[2.4, 0.4], [6.6, -0.6], [10.6, 1.2], [11, 5.4], [8.2, 9], [4.6, 8.4], [2.2, 5]],
+      smooth: [true, true, true, true, true, true, true],
+    },
+    { id: pid(51), style: "Travertine", shape: "area", points: [[-10.4, 10.2], [6.6, 10.2], [6.6, 18.4], [-10.4, 18.4]] },
+  ],
+  houseLooks: {
+    [id(1)]: {
+      roof: "hip",
+      tile: "#b4603c",
+      wall: "#ebe9de",
+      openings: [
+        { kind: "slider", wall: 3, at: 4 },
+        { kind: "door", wall: 0, at: 8 },
+        { kind: "garage", wall: 0, at: 14.5 },
+      ],
+    },
+  },
+};
+
 /**
  * The same yard after a corner walk: the plan's shapes and design as the
  * headset would hold them, in a yard frame turned and moved from the plan's.

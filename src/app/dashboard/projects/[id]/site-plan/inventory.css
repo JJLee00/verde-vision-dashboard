@@ -1,0 +1,24 @@
+.vv-tools {
+  display:flex; align-items:center; gap:5px;
+  padding:8px; border-radius:20px;
+  background:linear-gradient(165deg,#faf3e4f5,#e7dfcdef);
+  border:1px solid #74674755;
+  box-shadow:inset 0 1px 0 #fffc,0 12px 30px -12px #40341a55,0 2px 4px #3c30151a;
+  backdrop-filter:blur(16px);
+}
+.vv-tools>button {height:68px; width:56px; font-size:11px; cursor:pointer; color:#354235}
+.vv-tools>button:disabled{cursor:default;opacity:.39}
+.vv-tools>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vv-tools>button.vv-slot {
+  position:relative;display:grid;place-items:center;width:68px;border:1px solid #70624130;
+  box-shadow:inset 0 1px #ffffff9e; border-radius:13px;
+  background:#fffaf454; transition:background .14s,box-shadow .14s,transform .14s;
+}
+.vv-slot img{border:0;background:transparent;border-radius:8px}
+.vv-slot:hover,.vv-tools>button.vv-target{background:#fffaf3;transform:translateY(-2px)}
+.vv-tools>button.vv-slot[aria-pressed=true]{transform:translateY(-3px);background:#fffaee;border-color:#335b43;box-shadow:0 0 0 1px #335b43,0 4px 9px #55472525}
+.vv-index{position:absolute;top:4px;left:6px;font:10px ui-monospace,monospace;color:#776e56}
+.vv-tools>button:last-child{margin-right:2px}
+@media(max-width:1240px){.vv-tools{zoom:.86}}
+@media(max-width:1050px){.vv-tools{zoom:.73}}
+

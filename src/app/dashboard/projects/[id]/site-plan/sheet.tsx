@@ -137,6 +137,8 @@ export interface SheetHandle {
   view(): View | null;
   /** Puts the sheet over that spot, at that scale. */
   show(v: View): void;
+  /** Undo — or, while drawing, take back the last point. */
+  undoStep(): void;
 }
 
 /** The desk the sheet of paper lies on, round the photo frame. */
@@ -439,6 +441,7 @@ export function Sheet({
   poolHint = null,
   cover: coverProp,
   quiet = false,
+  onTracing,
 }: {
   handle: RefObject<SheetHandle | null>;
   doc: Doc;
@@ -454,6 +457,8 @@ export function Sheet({
   target: DrawTarget;
   /** A shape was finished: the builder selects it. */
   onDrawn: (id: string) => void;
+  /** Whether a shape is part drawn. */
+  onTracing?: (on: boolean) => void;
   /** False while framing the view, and on a plan that's been placed. */
   editable: boolean;
   origin: LatLng | null;
@@ -586,6 +591,9 @@ export function Sheet({
   );
   // A half-drawn shape belongs to the tool and target it was started with.
   const active = draft && draft.tool === tool && draft.target === target ? draft : null;
+  const tracing = active != null;
+  useEffect(() => onTracing?.(tracing), [onTracing, tracing]);
+  const undoRef = useRef<() => void>(() => {});
   const imgPts = imageTool && imgClicks.tool === imageTool ? imgClicks.pts : [];
   const turning = imageTool === "north" && image ? turnTry : null;
   const shownImage = useMemo(
@@ -645,6 +653,7 @@ export function Sheet({
       show(v) {
         setView({ ...v, ppm: Math.min(zoom.max, Math.max(zoom.min, v.ppm)) });
       },
+      undoStep: () => undoRef.current(),
     }),
     [view, size, zoom]
   );
@@ -1517,6 +1526,9 @@ export function Sheet({
       else setDraft({ ...active, points: active.points.slice(0, -1) });
     } else undo();
   }
+  useEffect(() => {
+    undoRef.current = undoStep;
+  });
 
   function removeSelected() {
     if (!editable || !selected) return;

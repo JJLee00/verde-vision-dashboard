@@ -34,6 +34,9 @@ export type GLView = {
  *  line, plants to come out, dashed outlines), or the plants. */
 export type GLPart = "yard" | "marks" | "plants";
 
+/** A matrix that shrinks one plant: where it stands, and to what. */
+export type Sized = Float32Array & { sized?: [number, number, number] };
+
 export type GLLayer = {
   /** What the browser draws WebGL with: a graphics card, or software. */
   gpu: string;
@@ -1424,7 +1427,9 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     },
     draw(view, yard, list, bodyA, part) {
       if (lost || gl.isContextLost()) return false;
-      const { eye, rt, up, fw, focal, W, H } = view;
+      const { rt, up, fw, focal, W, H } = view;
+      // Moved for a plant that's drawn smaller than it's built (see `sizeTo`).
+      const eye = view.eye.slice();
       const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
       /** The canvas's P, in CSS pixels. */
       const P = (x: number, y: number, z: number): [number, number] => {
@@ -1574,6 +1579,28 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
         gl.uniform1f(stroke.u.uPass, 0);
         gl.disable(gl.STENCIL_TEST);
+      };
+
+      /** Draws the next plant at `k` of its size, standing where it stands.
+       *  Its shape stays as built, so nothing's rebuilt as it grows: seen
+       *  from 1/k as far off, a thing looks k the size. */
+      let sized = 1;
+      const MS = new Float32Array(16);
+      const sizeTo = (k: number, x: number, z: number) => {
+        if (k === 1 && sized === 1) return;
+        sized = k;
+        const at = [x, 0, z];
+        for (let i = 0; i < 3; i++) eye[i] = at[i] + (view.eye[i] - at[i]) / k;
+        for (let r = 0; r < 4; r++) {
+          MS[12 + r] = M[12 + r] + (1 - k) * (M[r] * x + M[8 + r] * z);
+          for (let c = 0; c < 3; c++) MS[c * 4 + r] = M[c * 4 + r] * k;
+        }
+        (MS as Sized).sized = [x, z, k];
+        for (const pr of [fill, stroke, blade, ellipse, flower, lobe, fleck] as { p: WebGLProgram; u: Uniforms }[]) {
+          bind(pr);
+          gl.uniformMatrix4fv(pr.u.uM, false, MS);
+          if (pr.u.uEye) gl.uniform3f(pr.u.uEye, eye[0], eye[1], eye[2]);
+        }
       };
 
       /* the yard */
@@ -1819,9 +1846,11 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
 
         for (const { k, p, d } of order) {
           const pa = alphaOf(p);
-          if (!(pa > 0)) continue;
+          const grown = p.up ?? 1;
+          if (!(pa > 0) || grown < 0.01) continue;
+          sizeTo(grown, p.x, p.z);
           const card = plants.get(k)!;
-          const foot = focal / Math.max(d, 1);
+          const foot = (focal / Math.max(d, 1)) * grown;
           const marks = new Map<number, number>();
           const markOf = (g: number) => {
             let v = marks.get(g);
@@ -2025,6 +2054,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
             }
           });
         }
+        sizeTo(1, 0, 0);
       }
       for (const [k, m] of plants) {
         if (!m.used) {

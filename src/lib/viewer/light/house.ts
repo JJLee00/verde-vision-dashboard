@@ -4,6 +4,7 @@
 
 import { SIZES, standing, wallsOf, type HouseLook, type OpeningKind, type Wall, type XZ } from "@/lib/house/look";
 import { add, clamp, cross, hex, lerp, M, Mesh, mix, mul, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
+import { lowers, drops, rises, ROOF_AFTER, STANDS, TILES_AFTER, TILES_UP } from "./rise";
 import { roofOver, type Roof } from "./roof";
 import { areaOf, fill, offset } from "./shape";
 
@@ -53,7 +54,8 @@ export const wallTop = (b: Building) => b.height + (b.look.roof === "flat" ? PAR
 
 /* ── Walls ───────────────────────────────────────────────────────── */
 
-export function addWalls(g: Mesh, b: Building) {
+/** `at` is when it starts up out of the ground, as the yard builds itself. */
+export function addWalls(g: Mesh, b: Building, at = 0) {
   const walls = wallsOf(b.outline);
   if (walls.length < 3) return;
   const framed = roofFor(b);
@@ -94,6 +96,7 @@ export function addWalls(g: Mesh, b: Building) {
     }
 
   walls.forEach((w, i) => {
+    g.from = rises(topOf(b), at);
     const N: V3 = [w.out[0], 0, w.out[1]];
     const U: V3 = [w.u[0], 0, w.u[1]];
     const o: V3 = [w.a[0], 0, w.a[1]];
@@ -159,6 +162,7 @@ export function addWalls(g: Mesh, b: Building) {
     }
     // Something solid behind, so no light leaks through a window's frame.
     const dark = hex("#4a3a36");
+    g.from = rises(topOf(b), at, true);
     g.grid(
       Math.max(1, Math.ceil(w.len / 0.8)),
       3,
@@ -167,7 +171,9 @@ export function addWalls(g: Mesh, b: Building) {
     );
   });
 
+  g.from = rises(topOf(b), at);
   if (!framed) addParapet(g, walls, bend, top, H, coat, wob);
+  g.from = STANDS;
 }
 
 /** The plaster rounding in to an opening's frame. */
@@ -347,8 +353,17 @@ function addParapet(
 
 /* ── Roof ────────────────────────────────────────────────────────── */
 
-/** `fine` is how many sides a round tile is drawn with. */
-export function addRoof(g: Mesh, b: Building, fine: number) {
+/** `fine` is how many sides a round tile is drawn with, and `due` when the
+ *  walls under it start up as the yard builds itself. */
+export function addRoof(g: Mesh, b: Building, fine: number, due = 0) {
+  const n = b.outline.length;
+  const frame = lowers(b.outline.reduce((t, p) => t + p[0], 0) / n, b.outline.reduce((t, p) => t + p[1], 0) / n, due + ROOF_AFTER);
+  g.from = frame;
+  roofOn(g, b, fine, due + TILES_AFTER, frame);
+  g.from = STANDS;
+}
+
+function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["from"]) {
   const framed = roofFor(b);
   const base = paint(b.look.tile, 1.08);
   const H = b.height;
@@ -378,6 +393,10 @@ export function addRoof(g: Mesh, b: Building, fine: number) {
   // than a computer can take.
   const big = clamp(Math.sqrt(areaOf(eaves) / 420), 1, 1.8);
   const [span, course] = [0.232 * big, 0.335 * big];
+
+  // Tiles go on from the eaves up, near enough a row at a time.
+  const ridge = Math.max(0.1, ...roof.faces.flatMap((f) => f.pts.map((p) => p.up))) / cs;
+  const laidAt = (s: number, i: number, j: number) => due + TILES_UP * clamp(s / ridge, 0, 1) + (((i * 73 + j * 151) % 97) / 97) * 0.1;
 
   for (const f of roof.faces) {
     if (f.gable) continue;
@@ -467,10 +486,13 @@ export function addRoof(g: Mesh, b: Building, fine: number) {
         const seed = r() * 10;
         const yaw = (r() - 0.5) * 0.035;
         if (s + course + 0.08 < bottom) continue;
+        const mid = at(uc, s + course / 2, 0);
+        g.from = drops(mid[0], mid[2], laidAt(s, i, j));
         tile(uc + jig, s, course + 0.085, R, R * 0.84, true, c, seed, sag, yaw);
         if (i < nc - 1) tile(uc + span / 2, s, course + 0.05, R * 1.06, R * 0.98, false, under, seed, 0, 0);
       }
     }
+    g.from = frame;
     // The deck under them, and the board along the eave.
     for (const [h, side] of [[-0.085, 1], [-0.15, -1]])
       fill(
@@ -500,6 +522,8 @@ export function addRoof(g: Mesh, b: Building, fine: number) {
       const seed = r() * 10;
       const yaw = (r() - 0.5) * 0.04;
       const R = 0.118 * big;
+      const mid = add(at, dir, L / k / 2);
+      g.from = drops(mid[0], mid[2], laidAt((mid[1] - eaveY) / sn, i, 0) + 0.06);
       g.grid(
         fine + 1,
         1,
@@ -528,6 +552,7 @@ export function addRoof(g: Mesh, b: Building, fine: number) {
       );
     }
   }
+  g.from = frame;
   for (const f of roof.faces) {
     if (!f.gable) continue;
     const tip = spot(f.pts[2], 0);

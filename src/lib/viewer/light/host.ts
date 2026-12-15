@@ -4,7 +4,7 @@
 // wants it, with the picture's camera, and adds one thing to the end of its
 // colouring: how much sun reaches that spot.
 
-import { createGLLayer, type GLPart, type GLPlant, type GLView, type GLYard } from "../gl/layer";
+import { createGLLayer, type GLPart, type GLPlant, type GLView, type GLYard, type Sized } from "../gl/layer";
 import { PLANT_LIGHT } from "./shaders";
 
 /** How a run of it is drawn. */
@@ -57,7 +57,18 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
       gl.linkProgram(p);
       programs.push(p);
     },
-    uniformMatrix4fv: (l: WebGLUniformLocation | null, t: boolean, m: Float32Array) => gl.uniformMatrix4fv(l, t, run?.m ?? m),
+    uniformMatrix4fv(l: WebGLUniformLocation | null, t: boolean, m: Sized) {
+      if (!run) return gl.uniformMatrix4fv(l, t, m);
+      if (!m.sized) return gl.uniformMatrix4fv(l, t, run.m);
+      // The picture's own camera, with the same plant shrunk in it.
+      const [x, z, k] = m.sized;
+      const o = new Float32Array(16);
+      for (let r = 0; r < 4; r++) {
+        o[12 + r] = run.m[12 + r] + (1 - k) * (run.m[r] * x + run.m[8 + r] * z);
+        for (let c = 0; c < 3; c++) o[c * 4 + r] = run.m[c * 4 + r] * k;
+      }
+      gl.uniformMatrix4fv(l, t, o);
+    },
     activeTexture(u: number) {
       unit = u - gl.TEXTURE0;
       gl.activeTexture(u);

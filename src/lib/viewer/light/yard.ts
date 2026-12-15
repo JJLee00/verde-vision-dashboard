@@ -11,6 +11,7 @@ import { BUILDINGS, lookOf, type HouseLooks } from "@/lib/house/look";
 import type { Scene, SceneBasin } from "../scene";
 import { addRoof, addWalls, topOf, type Building } from "./house";
 import { add, clamp, cross, hex, lerp, M, Mesh, mix, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
+import { buildingAt, COPING_AT, COPING_ROUND, drops, lifts, marks, PAVE_OUT, POOL_AT, reachedAt, sinks, SPREAD, spreads, sprouts, STANDS, surfaceAt, WALLS_FOR, type Rise } from "./rise";
 import { area2, areaOf, contains, edgeDistance, fill, hull, offset, tidy, type XZ } from "./shape";
 
 export const FT = 0.3048;
@@ -80,8 +81,8 @@ export function buildingsOf(s: Pick<YardSource, "features">, mid: [number, numbe
 /** Only the parts that are `due`. */
 export function buildHouses(list: Building[], lite: boolean, due: { walls: boolean; roofs: boolean }): { walls?: Mesh; roofs?: Mesh } {
   const out: { walls?: Mesh; roofs?: Mesh } = {};
-  if (due.walls) for (const b of ((out.walls = new Mesh(40000)), list)) addWalls(out.walls, b);
-  if (due.roofs) for (const b of ((out.roofs = new Mesh(60000)), list)) addRoof(out.roofs, b, lite ? 4 : 6);
+  if (due.walls) for (const [i, b] of ((out.walls = new Mesh(40000)), list).entries()) addWalls(out.walls, b, buildingAt(i));
+  if (due.roofs) for (const [i, b] of ((out.roofs = new Mesh(60000)), list).entries()) addRoof(out.roofs, b, lite ? 4 : 6, buildingAt(i));
   return out;
 }
 
@@ -148,12 +149,16 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
 
   /* ── paving ── */
   const laid: XZ[][] = [];
+  /** The plan's lines, and when each goes. */
+  const lines: [XZ[], number][] = [...holes.map((r): [XZ[], number] => [r, COPING_AT]), ...buildings.map((r, i): [XZ[], number] => [r, buildingAt(i) + WALLS_FOR / 2])];
   let order = 0;
-  const lay = (pts: XZ[], photo: number, col: V3, flush = false) => {
+  /** `loose` is laid stone by stone; the rest is poured, or rolled out. */
+  const lay = (pts: XZ[], photo: number, col: V3, loose: boolean, flush = false) => {
     const ring = tidy(pts);
     if (ring.length < 3) return;
     const y = (flush ? GROUND_Y + 0.018 : SLAB_Y) + Math.min(order++, 10) * 0.0012;
-    addSlab(ground, ring, y, photo, col);
+    addSlab(ground, ring, y, photo, col, surfaceAt(laid.length), loose);
+    lines.push([ring, surfaceAt(laid.length) + SPREAD * 0.85]);
     photos.add(photo);
     laid.push(ring);
   };
@@ -161,8 +166,8 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   const white: V3 = [1, 1, 1];
   // What's there already is drawn plainly: nobody has said what it's made of.
   const CONCRETE = hex("#fbf3e6");
-  for (const f of s.features) if (["Patio", "Driveway", "Walkway", "Deck"].includes(f.kind)) lay(local(f.pts), photoOf("concrete"), CONCRETE);
-  const turf: XZ[][] = [];
+  for (const f of s.features) if (["Patio", "Driveway", "Walkway", "Deck"].includes(f.kind)) lay(local(f.pts), photoOf("concrete"), CONCRETE, false);
+  const turf: { ring: XZ[]; at: number }[] = [];
   for (const h of s.hardscape) {
     const pts = local(h.pts);
     if (h.style === "pool") {
@@ -175,14 +180,14 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     const stone = stoneFor(h.stoneID);
     if (stone) {
       // The photo is the plain stone's; its tint is the colour picked.
-      lay(pts, stone.source === "ivory" ? 2 : 3, stone.tint as V3);
+      lay(pts, stone.source === "ivory" ? 2 : 3, stone.tint as V3, true);
       continue;
     }
     const kind = surfaceStyle(h.style)?.case ?? "concrete";
     const key = kind === "decomposedGranite" ? "dg" : kind;
     // Turf is the one strong green, and a low sun would turn it lime.
-    lay(pts, Math.max(4, photoOf(key)), key === "turf" ? [0.74, 0.66, 0.86] : white, key === "dg");
-    if (key === "turf") turf.push(tidy(pts));
+    if (key === "turf") turf.push({ ring: tidy(pts), at: surfaceAt(laid.length) });
+    lay(pts, Math.max(4, photoOf(key)), key === "turf" ? [0.74, 0.66, 0.86] : white, !["turf", "dg", "concrete"].includes(key), key === "dg");
   }
 
   /* ── the ground ── */
@@ -226,10 +231,14 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   }, lite ? 4200 : 11000);
 
   /* ── turf ── */
-  const lawns = turf.filter((r) => r.length > 2);
-  const lawn = lawns.reduce((t, r) => t + areaOf(r), 0);
+  const lawns = turf.filter((t) => t.ring.length > 2);
+  const lawn = lawns.reduce((t, r) => t + areaOf(r.ring), 0);
   const blades = lite ? 14000 : 34000;
-  for (const r of lawns) addGrass(fine, r, holes, (blades * areaOf(r)) / Math.max(lawn, 1), clamp(Math.sqrt(lawn / 40), 1, 2.6));
+  for (const { ring, at } of lawns) addGrass(fine, ring, holes, (blades * areaOf(ring)) / Math.max(lawn, 1), clamp(Math.sqrt(lawn / 40), 1, 2.6), at);
+
+  // Under the ground, but for when the yard builds itself on them.
+  const pen = clamp(size * 0.0035, 0.035, 0.11);
+  for (const [r, until] of lines) addLine(fine, r, pen, until);
 
   const houses = buildingsOf(s, mid, null);
   const reach = Math.max(...[[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => Math.hypot(x, z))) * 0.86;
@@ -239,11 +248,82 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
 
 /* ── Laying ──────────────────────────────────────────────────────── */
 
-/** A paved area: its top, and an edge rounding down into the ground. */
-function addSlab(g: Mesh, ring: XZ[], y: number, photo: number, col: V3) {
+/** The middle of a shape, and how far it is from there to its furthest corner. */
+function middleOf(ring: XZ[]): { x: number; z: number; far: number } {
+  const n = ring.length;
+  const [x, z] = [0, 1].map((k) => (Math.min(...ring.map((p) => p[k])) + Math.max(...ring.map((p) => p[k]))) / 2);
+  const c: XZ = contains(ring, x, z) ? [x, z] : [ring.reduce((t, p) => t + p[0], 0) / n, ring.reduce((t, p) => t + p[1], 0) / n];
+  return { x: c[0], z: c[1], far: Math.max(0.1, ...ring.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]))) };
+}
+
+/** A shape cut into squares of `size`, each whole in itself. */
+function cutUp(ring: XZ[], size: number, put: (piece: XZ[], i: number, j: number) => void) {
+  const t = new Mesh(64);
+  fill(t, ring, 1e9, (x, z) => ({ p: [x, 0, z], n: Y, c: [1, 1, 1] }), 0);
+  const clip = (pts: XZ[], k: 0 | 1, v: number, side: 1 | -1) => {
+    const out: XZ[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [a, b] = [pts[i], pts[(i + 1) % pts.length]];
+      const [da, db] = [(a[k] - v) * side, (b[k] - v) * side];
+      if (da >= 0) out.push(a);
+      if (da >= 0 === db >= 0) continue;
+      const s = da / (da - db);
+      const p: XZ = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+      p[k] = v;
+      out.push(p);
+    }
+    return out;
+  };
+  for (let q = 0; q < t.ni; q += 3) {
+    const tri = [0, 1, 2].map((c): XZ => [t.p[t.i[q + c] * 3], t.p[t.i[q + c] * 3 + 2]]);
+    const [i0, i1] = [Math.floor(Math.min(...tri.map((p) => p[0])) / size), Math.floor(Math.max(...tri.map((p) => p[0])) / size)];
+    for (let i = i0; i <= i1; i++) {
+      const strip = clip(clip(tri, 0, i * size, 1), 0, (i + 1) * size, -1);
+      if (strip.length < 3) continue;
+      const [j0, j1] = [Math.floor(Math.min(...strip.map((p) => p[1])) / size), Math.floor(Math.max(...strip.map((p) => p[1])) / size)];
+      for (let j = j0; j <= j1; j++) {
+        const piece = clip(clip(strip, 1, j * size, 1), 1, (j + 1) * size, -1);
+        if (piece.length > 2 && areaOf(piece) > 1e-6) put(piece, i, j);
+      }
+    }
+  }
+}
+
+/** A line of the plan on the ground, kept under it. */
+function addLine(g: Mesh, ring: XZ[], wide: number, until: number) {
+  const r = tidy(ring);
+  if (r.length < 3) return;
+  const [a, b] = [offset(r, wide / 2), offset(r, -wide / 2)];
+  g.from = marks(until);
+  const ink = hex("#141d1b");
+  const s = g.nv;
+  for (const q of [a, b]) for (const [x, z] of q) g.v([x, GROUND_Y + 0.014 - 0.3, z], Y, ink, M.wood);
+  const n = r.length;
+  for (let i = 0; i < n; i++) g.q(s + i, s + ((i + 1) % n), s + n + ((i + 1) % n), s + n + i);
+  g.from = STANDS;
+}
+
+/** A paved area: its top, and an edge rounding down into the ground. `at`
+ *  is when it starts going down as the yard builds itself. */
+function addSlab(g: Mesh, ring: XZ[], y: number, photo: number, col: V3, at: number, loose: boolean) {
   const m = M.paved + photo;
   const area = areaOf(ring);
-  fill(g, ring, area > 160 ? 0.55 : area > 60 ? 0.4 : 0.3, (x, z) => ({ p: [x, y, z], n: Y, c: col }), m, y);
+  const step = area > 160 ? 0.55 : area > 60 ? 0.4 : 0.3;
+  const c0 = middleOf(ring);
+  if (loose) {
+    const size = Math.max(step, Math.sqrt(area / 2600));
+    cutUp(ring, size, (piece, i, j) => {
+      const [x, z] = [(i + 0.5) * size, (j + 0.5) * size];
+      g.from = drops(x, z, at + PAVE_OUT * Math.min(1, Math.hypot(x - c0.x, z - c0.z) / c0.far) + (((i * 73 + j * 151) % 97) / 97) ** 2 * 0.12);
+      const s = g.nv;
+      for (const p of piece) g.v([p[0], y, p[1]], Y, col, m, y);
+      for (let k = 2; k < piece.length; k++) g.t(s, s + k - 1, s + k);
+    });
+    g.from = lifts(at + PAVE_OUT);
+  } else {
+    g.from = spreads(c0.x, c0.z, at);
+    fill(g, ring, step, (x, z) => ({ p: [x, y, z], n: Y, c: col }), m, y);
+  }
   const s = area2(ring) > 0 ? 1 : -1;
   const lip = offset(ring, 0.012);
   const edge = shade(col, 0.9);
@@ -264,6 +344,7 @@ function addSlab(g: Mesh, ring: XZ[], y: number, photo: number, col: V3) {
       y,
     );
   }
+  g.from = STANDS;
 }
 
 const ICO = (() => {
@@ -307,12 +388,29 @@ function addGravel(g: Mesh, [x0, x1, z0, z1]: number[], ground: (x: number, z: n
 }
 
 /** Grass blades over a lawn, standing on its slab. */
-function addGrass(g: Mesh, ring: XZ[], holes: XZ[][], n: number, big: number) {
+function addGrass(g: Mesh, ring: XZ[], holes: XZ[][], n: number, big: number, at: number) {
   const r = rng(29);
   const xs = ring.map((p) => p[0]);
   const zs = ring.map((p) => p[1]);
   const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   const greens = ["#4f6b37", "#5a7540", "#435e35", "#6b8249", "#54703c"].map(hex);
+  // It stands up as the lawn under it gets there: how far out a blade is,
+  // of the way from the middle to the edge beyond it.
+  const c0 = middleOf(ring);
+  const out = (x: number, z: number) => {
+    const [dx, dz] = [x - c0.x, z - c0.z];
+    let far = 1;
+    for (let i = 0; i < ring.length; i++) {
+      const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+      const [ex, ez] = [b[0] - a[0], b[1] - a[1]];
+      const d = dx * ez - dz * ex;
+      if (Math.abs(d) < 1e-9) continue;
+      const t = ((a[0] - c0.x) * ez - (a[1] - c0.z) * ex) / d;
+      const u = ((a[0] - c0.x) * dz - (a[1] - c0.z) * dx) / d;
+      if (u >= 0 && u <= 1 && t > far) far = t;
+    }
+    return 1 / far;
+  };
   const tries = (n * (x1 - x0) * (z1 - z0)) / Math.max(areaOf(ring), 0.1);
   for (let k = 0; k < tries; k++) {
     const [x, z, a, lean, h, hue] = [lerp(x0, x1, r()), lerp(z0, z1, r()), r() * 6.283, r(), r(), r()];
@@ -322,14 +420,16 @@ function addGrass(g: Mesh, ring: XZ[], holes: XZ[][], n: number, big: number) {
     const [cs, sn] = [Math.cos(a), Math.sin(a)];
     const tone = noise(x * 1.1, 2, z * 1.1) * 0.1 + 0.95;
     const c = shade(greens[Math.min(greens.length - 1, (hue * greens.length) | 0)], tone);
-    const out = lean * 0.6 * tall;
+    const tip = lean * 0.6 * tall;
     const N = norm([-sn * 0.35, 1, cs * 0.35]);
     const y = SLAB_Y;
+    g.from = sprouts(x, z, reachedAt(at, out(x, z)));
     const i = g.v([x - cs * w, y, z - sn * w], N, shade(c, 0.62), M.grass);
     g.v([x + cs * w, y, z + sn * w], N, shade(c, 0.62), M.grass);
-    g.v([x - sn * out, y + tall, z + cs * out], N, shade(c, 1.12), M.grass);
+    g.v([x - sn * tip, y + tall, z + cs * tip], N, shade(c, 1.12), M.grass);
     g.t(i, i + 1, i + 2);
   }
+  g.from = STANDS;
 }
 
 /* ── Pools ───────────────────────────────────────────────────────── */
@@ -391,6 +491,9 @@ function addBasin(g: Mesh, b: SceneBasin, mid: [number, number], full: boolean, 
       else spots.set(k, [t / 3]);
     }
   }
+  // The basin sinks, and its stone comes up round it, once round the rim.
+  const length = Math.max(1, ...rings.map((r) => r.run[r.run.length - 1]));
+  const coping = (p: V3): Rise => (p[1] > 0.15 ? sinks(POOL_AT) : lifts(COPING_AT + (COPING_ROUND * along(p[0], p[2])) / length));
   const made = new Map<string, number>();
   for (let t = 0; t < tris.length; t += 3) {
     const f = faces[t / 3];
@@ -409,6 +512,7 @@ function addBasin(g: Mesh, b: SceneBasin, mid: [number, number], full: boolean, 
       if (seen !== undefined) return seen;
       let col: V3 = [b.raw[i * 4] / 255, b.raw[i * 4 + 1] / 255, b.raw[i * 4 + 2] / 255];
       let id: number;
+      g.from = what === MADE.stone ? coping(p) : sinks(POOL_AT);
       if (what === MADE.stone) {
         const uv = b.stoneUV?.[i];
         if (photo >= 0 && uv) {
@@ -429,6 +533,7 @@ function addBasin(g: Mesh, b: SceneBasin, mid: [number, number], full: boolean, 
     });
     g.t(ids[0], ids[1], ids[2]);
   }
+  g.from = STANDS;
 }
 
 /** The water in the hot tub round a spot: the flat disc in `tubOver` or
@@ -499,6 +604,7 @@ function addPlainPool(g: Mesh, water: Mesh, ring0: XZ[], stone0: XZ[], ledges: X
   const ring = tidy(ring0);
   if (ring.length < 3) return;
   const s = area2(ring) > 0 ? 1 : -1;
+  g.from = sinks(POOL_AT);
   let run = 0;
   for (let i = 0; i < ring.length; i++) {
     const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
@@ -546,12 +652,14 @@ function addPlainPool(g: Mesh, water: Mesh, ring0: XZ[], stone0: XZ[], ledges: X
   // the other; else the outer one laid whole, and the pool dug through it.
   const top = 0.012;
   const outer = stone0.length === ring0.length ? stone0 : null;
+  g.from = lifts(COPING_AT);
   if (outer && ring.length === ring0.length) {
     let far = 0;
     for (let i = 0; i < ring.length; i++) {
       const j = (i + 1) % ring.length;
       const [a, b, c, d] = [ring[i], ring[j], outer[i], outer[j]];
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      g.from = lifts(COPING_AT + (COPING_ROUND * far) / run);
       const rows = [[-0.12, -0.04], [-0.12, 0.004], [-0.06, top], [0.94, top], [1, top - 0.012], [1, -0.1]];
       g.grid(
         Math.max(1, Math.ceil(l / 0.3)),
@@ -570,8 +678,8 @@ function addPlainPool(g: Mesh, water: Mesh, ring0: XZ[], stone0: XZ[], ledges: X
       );
       far += l;
     }
-    void far;
   } else {
     fill(g, tidy(stone0), 0.3, (x, z) => ({ p: [x, top, z], n: Y, c: COPING }), M.stone, 4);
   }
+  g.from = STANDS;
 }

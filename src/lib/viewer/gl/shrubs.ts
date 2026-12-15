@@ -66,6 +66,9 @@ export type GLPlant = {
   /** its body still drawn in the plan view: a pool, whose footprint is
    *  its body */
   planBody: boolean;
+  /** coming up out of the ground: 0 not yet, 1 (or nothing) all the way.
+   *  Its shape is built once, at full size, and only drawn smaller. */
+  up?: number;
 };
 
 /** The species the layer can draw: these shrubs, the trees, the cacti and

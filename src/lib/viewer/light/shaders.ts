@@ -2,6 +2,8 @@
 // and one bounce off whatever the sun hits. `M` in mesh.ts numbers the
 // materials.
 
+import { RISE_GLSL } from "./rise";
+
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DArray;
 uniform sampler3D uNz;
@@ -26,15 +28,15 @@ export const QUAD = `#version 300 es
 out vec2 vU;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
 
-export const DEPTH_VS = HEAD + `invariant gl_Position;
+export const DEPTH_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; uniform mat4 uVP;
-void main(){ gl_Position=uVP*vec4(aP,1.); }`;
+void main(){ vec3 p=placed(aP); gl_Position=uVP*vec4(p,1.); }`;
 export const DEPTH_FS = HEAD + `void main(){}`;
 
 /** The same for the ground, which a pool is cut out of. */
-export const CUT_VS = HEAD + `invariant gl_Position;
+export const CUT_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; uniform mat4 uVP; out vec2 vG;
-void main(){ vG=aP.xz; gl_Position=uVP*vec4(aP,1.); }`;
+void main(){ vec3 p=placed(aP); vG=p.xz; gl_Position=uVP*vec4(p,1.); }`;
 export const CUT_FS = HEAD + MASK + `in vec2 vG;
 void main(){ vec2 d=dug(vG); if(max(d.r,d.g)>.5) discard; }`;
 
@@ -89,18 +91,27 @@ float sunAt(vec3 p,float soft){
 }
 `;
 
-export const MAIN_VS = HEAD + `invariant gl_Position;
+/** While the yard builds itself, its own shade hasn't settled (`uSeal`, 1
+ *  once it has): till then a spot has the open sky's light. `uDrop`: how far
+ *  the pools' water is below where it will be. `vR` is where a spot will
+ *  stand, so its grain comes up with it. */
+export const MAIN_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; layout(location=3) in vec2 aA;
-uniform mat4 uVP; uniform sampler2D uE; uniform float uEk;
-out vec3 vP,vN,vC,vE; out vec2 vA; flat out int vM;
+uniform mat4 uVP; uniform sampler2D uE; uniform float uEk,uSeal,uDrop;
+out vec3 vP,vN,vC,vE,vR; out vec2 vA; flat out int vM;
 void main(){
-  vP=aP; vN=aN; vC=pow(aC.rgb,vec3(2.2)); vM=int(aC.a*255.+.5); vA=aA;
-  vE=texelFetch(uE,ivec2(gl_VertexID%1024,gl_VertexID/1024),0).rgb*uEk; gl_Position=uVP*vec4(aP,1.);
+  vec3 p=placed(aP); vP=p; vR=uT<50.&&aO.w>1.5&&aO.w<3.5?p:aP; vN=aN; vC=pow(aC.rgb,vec3(2.2)); vM=int(aC.a*255.+.5); vA=aA; if(vM==10) vA.y-=uDrop;
+  if(uT<50.&&aO.w>3.5&&aO.w<4.5&&aO.y>.5){ vM=1; vC=vec3(.66,.58,.48); }
+  // and a tiled roof is bare boards till its tiles are on
+  if(uT<50.&&aO.w>5.5&&aO.w<6.5&&vM==2){ vM=5; vC=vec3(.46,.35,.24); }
+  vE=texelFetch(uE,ivec2(gl_VertexID%1024,gl_VertexID/1024),0).rgb*uEk;
+  if(uSeal<1.){ vec3 s=vec3(0.); for(int i=0;i<12;i++){ float y=(float(i)+.5)/12.,a=float(i)*2.39996+.4,q=sqrt(1.-y*y); vec3 d=vec3(q*cos(a),y,q*sin(a)); s+=max(0.,dot(aN,d))*sky(d); } vE=mix(s/6.,vE,uSeal); }
+  gl_Position=uVP*vec4(p,1.);
 }`;
 
 /** `photos` is how many paving photos there are. */
 export const mainFS = (photos: number) => HEAD + MASK + SHADOW + `
-in vec3 vP,vN,vC,vE; in vec2 vA; flat in int vM;
+in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid; uniform float uClip,uGround;
 uniform sampler2DArray uPhoto; uniform vec4 uPh[${photos}];
 out vec4 o;
@@ -131,7 +142,7 @@ vec3 paved(int k,vec2 uv,vec3 N,inout vec3 n,vec3 flatC){
 void main(){
   if(vP.y<uClip) discard;
   if(uGround>.5){ vec2 d=dug(vP.xz); if(max(d.r,d.g)>.5) discard; }
-  vec3 N=normalize(vN),V=normalize(uEye-vP),A=vC,W=vec3(vP.x+uMid.x,vP.y,vP.z+uMid.y);
+  vec3 N=normalize(vN),V=normalize(uEye-vP),A=vC,W=vec3(vR.x+uMid.x,vR.y,vR.z+uMid.y);
   if(vM!=15&&dot(N,V)<-.15) N=-N;
   vec3 n=N;
   if(vM<6||vM==12||vM==10){
@@ -191,8 +202,8 @@ void main(){
 }`;
 
 export const WATER_VS = HEAD + `layout(location=0) in vec3 aP; layout(location=2) in vec4 aC; layout(location=3) in vec2 aA;
-uniform mat4 uVP; out vec3 vP,vC; out vec2 vA;
-void main(){ vP=aP; vC=aC.rgb; vA=aA; gl_Position=uVP*vec4(aP,1.); }`;
+uniform mat4 uVP; uniform float uDrop; out vec3 vP,vC; out vec2 vA;
+void main(){ vP=aP-vec3(0.,uDrop,0.); vC=aC.rgb; vA=aA; gl_Position=uVP*vec4(vP,1.); }`;
 export const WATER_FS = HEAD + MASK + SHADOW + `in vec3 vP,vC; in vec2 vA;
 uniform vec3 uEye; uniform vec2 uMid,uRes,uFoc; uniform float uRefl; uniform sampler2D uUnder,uMir; out vec4 o;
 float ht(vec2 p){ vec2 q=p+vec2(vn(vec3(p*1.3,3.)),vn(vec3(p*1.3,8.)))*.5; return sin(q.x*7.+q.y*11.)*.10+sin(q.x*-9.+q.y*15.+1.)*.07+sin(q.x*17.+q.y*6.+2.)*.045+sin(q.x*23.-q.y*27.)*.018; }
@@ -210,11 +221,11 @@ void main(){
   o=vec4(mix(und,rf,clamp(F*1.25,0.,.85))+uSunC*s*g,1.);
 }`;
 /** Water running down a spillway: thin, white where it breaks. */
-export const FALL_FS = HEAD + SHADOW + `in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid; out vec4 o;
+export const FALL_FS = HEAD + SHADOW + `in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid; uniform float uFlow; out vec4 o;
 void main(){
   vec2 w=vP.xz+uMid; float s=sunAt(vP+uSun*.08,.05),a=vn(vec3(w*34.,vP.y*2.2)),b=vn(vec3(w*13.+5.,vP.y*1.1)),k=smoothstep(.35,.85,a*.6+b*.5);
   vec3 c=vec3(.50,.66,.74)*(sky(vec3(0.,1.,0.))*1.1+uSunC*s*.16)+vec3(1.,.97,.92)*k*(uSunC*s*.17+.16);
-  float al=mix(.30,.82,k); o=vec4(c*al,al);
+  float al=mix(.30,.82,k)*uFlow; o=vec4(c*al,al);
 }`;
 
 export const COPY_FS = `#version 300 es

@@ -1,6 +1,8 @@
 // Building blocks for the lit yard: a little vector maths, noise that's the
 // same every time, and a mesh everything is written into. Metres, y up.
 
+import { STANDS, type Rise } from "./rise";
+
 export type V3 = number[];
 
 export const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -74,6 +76,10 @@ export class Mesh {
   n: Float32Array;
   c: Uint8Array;
   a: Float32Array;
+  /** How each corner gets to its place when the yard builds itself. */
+  o: Float32Array;
+  /** The same, for what's written next: see `rise.ts`. */
+  from: Rise = STANDS;
   i: Uint32Array;
   nv = 0;
   ni = 0;
@@ -83,6 +89,7 @@ export class Mesh {
     this.n = new Float32Array(n * 3);
     this.c = new Uint8Array(n * 4);
     this.a = new Float32Array(n * 2);
+    this.o = new Float32Array(n * 4);
     this.i = new Uint32Array(n * 6);
   }
 
@@ -98,6 +105,7 @@ export class Mesh {
       this.n = grow(this.n, n * 3);
       this.c = grow(this.c, n * 4);
       this.a = grow(this.a, n * 2);
+      this.o = grow(this.o, n * 4);
     }
     if (this.ni + indices > this.i.length) {
       const next = new Uint32Array(Math.max((this.ni + indices) * 2, this.i.length * 2));
@@ -118,6 +126,7 @@ export class Mesh {
     this.c[k + 3] = m;
     this.a[i * 2] = a;
     this.a[i * 2 + 1] = b;
+    this.o.set(this.from, i * 4);
     return i;
   }
 

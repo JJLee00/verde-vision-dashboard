@@ -3,11 +3,12 @@
 // The Design tab's inventory bar — the headset's, on the desk. Seven slots
 // hold what is being planted: a plant at a size, or a surface. A click on a
 // slot arms it, and the plan (or the 3D view) plants it at each click; a
-// click on the armed slot opens its sizes. Edit puts the bar down, so a
+// double-click opens its sizes. Edit puts the bar down, so a
 // click only ever picks. Add opens the catalog, and what's chosen there
 // lands in a slot. The slots belong to this browser and carry from project
 // to project, the way the headset keeps its bar.
 
+import "./inventory.css";
 import { useEffect, useRef, useState } from "react";
 import { PLANTS, plantForKey, type CatalogPlant } from "@/lib/design-edit";
 import { OFFERED_SURFACES, plantPrice, surfaceRate } from "@/lib/site-plan/design";
@@ -80,16 +81,13 @@ export function seedSlots(plants: PlanPlant[], surfaces: PlanSurface[]): Slot[] 
   return [...slots, ...Array<Slot>(SLOT_COUNT - slots.length).fill(null)];
 }
 
-const same = (a: Slot, b: Slot) =>
-  !!a &&
-  !!b &&
-  (a.kind === "plant" ? b.kind === "plant" && a.key === b.key && a.size === b.size : b.kind === "surface" && a.style === b.style);
-
 export function InventoryBar({
+  addRef,
   slots,
   onSlots,
   active,
   armed,
+  tracing,
   onArm,
   onEdit,
   measuring,
@@ -105,12 +103,14 @@ export function InventoryBar({
   onPool,
   poolsNote = null,
 }: {
+  addRef?:React.RefObject<HTMLButtonElement|null>;
   slots: Slot[];
   /** The bar changed; `active` follows a slot that was moved. */
   onSlots: (slots: Slot[], active?: number) => void;
   active: number;
   /** The active slot is planting (or drawing), not put down for Edit. */
   armed: boolean;
+  tracing: boolean;
   onArm: (index: number, slot: Slot) => void;
   onEdit: () => void;
   /** Null: no measuring here (the 3D view). */
@@ -134,22 +134,35 @@ export function InventoryBar({
   const [pop, setPop] = useState<number | null>(null);
   const [browsing, setBrowsing] = useState<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const open = pop != null || browsing != null;
+  const [moving,setMoving]=useState<number|null>(null);
+  const open = pop != null || browsing != null || moving!=null;
+  const close = () => { setMoving(null); setPop(null); setBrowsing(null); };
+  useEffect(()=>{
+    if(!open)return;
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault(); e.stopImmediatePropagation(); close();}
+    };
+    window.addEventListener("keydown",key,true);
+    return ()=>window.removeEventListener("keydown",key,true);
+  },[open]);
 
   // A click anywhere else puts the popover and the catalog away.
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) {
-        setPop(null);
-        setBrowsing(null);
+        close();
       }
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
-  const editOn = !armed && measuring !== true;
+  // An empty slot can be picked too, as on the headset: it plants nothing,
+  // and Add fills it.
+  const [bare, setBare] = useState(false);
+  const onBare = bare && !armed && measuring !== true && !slots[active];
+  const editOn = !armed && measuring !== true && !onBare;
   const activeSlot = armed ? slots[active] : null;
 
   function put(index: number, slot: Slot) {
@@ -161,35 +174,28 @@ export function InventoryBar({
 
   function click(i: number) {
     if (!editable) return;
-    if (!slots[i]) {
-      setPop(null);
-      setBrowsing(i);
-      return;
-    }
-    setBrowsing(null);
-    if (i === active && armed) setPop((p) => (p === i ? null : i));
-    else {
-      setPop(null);
-      onArm(i, slots[i]);
-    }
+    if(moving!=null){drop(i,moving);return;}
+    if(pop!==i) setPop(null);
+    if(browsing!=null){setBrowsing(i);return;}
+    if(i===active && armed && slots[i]?.kind==="surface")return;
+    if (!slots[i]) onEdit();
+    setBare(!slots[i]);
+    onArm(i,slots[i]);
   }
 
   function choose(slot: Slot) {
-    const have = slots.findIndex((s) => same(s, slot));
-    const target = browsing ?? active;
-    setBrowsing(null);
-    if (have >= 0) return onArm(have, slots[have]);
-    const empty = slots.findIndex((s) => !s);
-    put(slots[target] ? (empty >= 0 ? empty : target) : target, slot);
+    if(browsing==null)return;
+    put(browsing,slot);
   }
 
-  function drop(to: number) {
-    const from = dragFrom;
+  function drop(to: number, from=dragFrom) {
     setDragFrom(null);
+    setMoving(null);
     if (from == null || from === to) return;
     const next = slots.slice();
     [next[from], next[to]] = [next[to], next[from]];
-    onSlots(next, active === from ? to : active === to ? from : active);
+    onSlots(next);
+    if(armed && (from===active || to===active))onArm(active,next[active]);
   }
 
   return (
@@ -199,8 +205,10 @@ export function InventoryBar({
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
+      {moving!=null && <div className="mb-2 rounded-lg bg-ink px-4 py-2 text-xs text-paper">Pick a slot to swap with {moving+1}. Pick the same slot to cancel.</div>}
       {browsing != null && (
         <Browser
+          target={browsing}
           slots={slots}
           prices={prices}
           onChoose={choose}
@@ -253,16 +261,14 @@ export function InventoryBar({
         </div>
       )}
 
-      <div className="flex items-stretch gap-1.5 rounded-2xl border border-rule-strong bg-card/95 p-1.5 shadow-[0_14px_34px_-14px_rgba(28,42,33,0.45)] backdrop-blur">
-        <div className="flex flex-col gap-1">
-          <IconButton title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo}>
-            <UndoIcon size={18} />
-          </IconButton>
-          <IconButton title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={onRedo}>
-            <RedoIcon size={18} />
-          </IconButton>
-        </div>
-        <BarButton on={editOn} title="Edit — clicks pick, never plant (V or Esc)" onClick={onEdit} disabled={!editable}>
+      <div className="vv-tools" aria-label="Design inventory" role="group">
+        <BarButton on={false} title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo}>
+          <UndoIcon size={21} />{tracing?"Undo point":"Undo"}
+        </BarButton>
+        <BarButton on={false} title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={onRedo}>
+          <RedoIcon size={21} />Redo
+        </BarButton>
+        <BarButton on={editOn} title="Edit — clicks pick, never plant (V or Esc)" onClick={()=>{close(); setBare(false); if(onBare)return; if(editOn)onArm(active,slots[active]); else onEdit();}} disabled={!editable}>
           <CursorIcon />
           Edit
         </BarButton>
@@ -272,24 +278,28 @@ export function InventoryBar({
             key={i}
             index={i}
             slot={slot}
-            on={armed && i === active}
+            on={moving!=null?moving===i:browsing!=null?browsing===i:(armed || onBare) && i===active}
             open={pop === i || browsing === i}
             prices={prices}
             disabled={!editable}
             onClick={() => click(i)}
-            onDoubleClick={() => slot && i === active && setPop(i)}
+            onDoubleClick={() => {if(slot && browsing==null && moving==null) setPop(p=>p===i?null:i);}}
+            onHold={()=>{setPop(null);setBrowsing(null);setMoving(i);}}
             onDragStart={() => setDragFrom(i)}
             onDrop={() => drop(i)}
           />
         ))}
         <span className="mx-0.5 w-px self-stretch bg-rule" aria-hidden />
         <BarButton
+          buttonRef={addRef}
           on={browsing != null}
           title="Add from the catalog"
           disabled={!editable}
           onClick={() => {
             setPop(null);
-            setBrowsing((b) => (b != null ? null : active));
+            setMoving(null);
+            if(browsing==null) { onEdit(); setBrowsing(active); }
+            else { onArm(browsing,slots[browsing]); setBrowsing(null); }
           }}
         >
           <PlusIcon />
@@ -321,6 +331,7 @@ function SlotButton({
   disabled,
   onClick,
   onDoubleClick,
+  onHold,
   onDragStart,
   onDrop,
 }: {
@@ -332,10 +343,15 @@ function SlotButton({
   disabled: boolean;
   onClick: () => void;
   onDoubleClick: () => void;
+  onHold: () => void;
   onDragStart: () => void;
   onDrop: () => void;
 }) {
   const [over, setOver] = useState(false);
+  const hold=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const lifted=useRef(false);
+  const clearHold=()=>{if(hold.current)clearTimeout(hold.current);};
+  useEffect(()=>clearHold,[]);
   const info = slot ? slotName(slot) : null;
   const price = !slot ? 0 : slot.kind === "plant" ? plantPrice(slot, prices) : surfaceRate(slot.style, prices);
   return (
@@ -343,9 +359,19 @@ function SlotButton({
       type="button"
       disabled={disabled}
       draggable={!!slot && !disabled}
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+      aria-pressed={on}
+      aria-label={`Slot ${index+1} · ${info?info.name+" "+info.sub:"Empty"}`}
+      onPointerDown={e=>{
+        if(e.button!==0)return;
+        clearHold();
+        lifted.current=false;
+        hold.current=setTimeout(()=>{lifted.current=true;onHold();},500);
+      }}
+      onPointerUp={clearHold} onPointerCancel={clearHold} onPointerLeave={clearHold}
+      onClick={e=>{if(lifted.current){lifted.current=false;return;} if(e.detail===2)onDoubleClick();else onClick();}}
+      onContextMenu={e=>{e.preventDefault();if(slot){onClick();onDoubleClick();}}}
       onDragStart={(e) => {
+        clearHold();
         e.dataTransfer.effectAllowed = "move";
         onDragStart();
       }}
@@ -361,50 +387,27 @@ function SlotButton({
       }}
       title={
         info
-          ? `${info.name} · ${info.sub}${price > 0 ? ` · ${money(price)}${slot?.kind === "surface" ? "/ft²" : ""}` : ""} — key ${index + 1}${on ? ". Click again for sizes." : ""}`
-          : `Empty — click to add (key ${index + 1})`
+          ? `${info.name} · ${info.sub}${price > 0 ? ` · ${money(price)}${slot?.kind === "surface" ? "/ft²" : ""}` : ""} — key ${index + 1}. Double-click to edit. Hold to swap.`
+          : `Select slot ${index+1}, then choose Add`
       }
-      className={`relative flex w-[68px] flex-col items-center justify-center gap-1 rounded-xl border px-1 pb-1.5 pt-2 transition disabled:opacity-40 ${
-        on
-          ? "border-accent bg-accent/10 shadow-[inset_0_0_0_1px_var(--accent)]"
-          : over
-            ? "border-accent border-dashed bg-accent/5"
-            : slot
-              ? open
-                ? "border-rule-strong bg-card-hover"
-                : "border-transparent hover:border-rule-strong hover:bg-card-hover"
-              : "border-dashed border-rule-strong text-faint hover:border-accent hover:text-accent"
-      }`}
+      className={"vv-slot"+(over || open?" vv-target":"")}
     >
-      <span className="absolute left-1.5 top-1 font-mono text-[9px] text-faint">{index + 1}</span>
-      {slot && info ? (
-        <>
-          {info.plant ? (
-            <Thumb plant={info.plant} size={34} />
-          ) : (
-            <span className="flex h-[34px] w-[34px] items-center justify-center overflow-hidden rounded-full border border-rule">
-              <SurfaceSwatch style={(slot as { style: string }).style} size={34} />
-            </span>
-          )}
-          <span className={`w-full truncate text-center text-[10px] leading-tight ${on ? "font-semibold text-ink" : "text-body"}`}>
-            {info.name}
-          </span>
-          <span className="-mt-1 text-[9px] leading-tight text-faint">{info.sub}</span>
-        </>
-      ) : (
-        <span className="flex h-[34px] items-center text-xl leading-none">+</span>
-      )}
+      <span className="vv-index">{index+1}</span>
+      {info?.plant ? <Thumb plant={info.plant} size={52}/> : slot?.kind==="surface" ?
+        <span className="overflow-hidden rounded-lg"><SurfaceSwatch style={slot.style} size={50}/></span>:null}
     </button>
   );
 }
 
 function BarButton({
+  buttonRef,
   on,
   title,
   disabled,
   onClick,
   children,
 }: {
+  buttonRef?:React.RefObject<HTMLButtonElement|null>;
   on: boolean;
   title: string;
   disabled?: boolean;
@@ -414,36 +417,13 @@ function BarButton({
   return (
     <button
       type="button"
+      ref={buttonRef}
       title={title}
       disabled={disabled}
       onClick={onClick}
       className={`flex w-[60px] flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition disabled:opacity-40 ${
         on ? "border-accent/30 bg-accent/10 text-accent" : "border-transparent text-body hover:bg-card-hover hover:text-ink"
       }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function IconButton({
-  title,
-  disabled,
-  onClick,
-  children,
-}: {
-  title: string;
-  disabled: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      title={title}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-[34px] w-9 flex-1 items-center justify-center rounded-lg text-ink transition hover:bg-card-hover disabled:text-faint disabled:opacity-50 disabled:hover:bg-transparent"
     >
       {children}
     </button>
@@ -545,6 +525,7 @@ function SlotPopover({
 /* ── The catalog ─────────────────────────────────────────────────── */
 
 function Browser({
+  target,
   slots,
   prices,
   onChoose,
@@ -557,8 +538,11 @@ function Browser({
   onChoose: (s: Slot) => void;
   onClose: () => void;
   onPool?: (pick: PoolPick) => void;
+  target: number;
   poolsNote: string | null;
 }) {
+  const [pending,setPending]=useState<CatalogPlant|null>(null);
+  const [added,setAdded]=useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const q = query.trim().toLowerCase();
@@ -581,7 +565,7 @@ function Browser({
 
   return (
     <div
-      className="mb-2 flex max-h-[min(62vh,560px)] w-[min(780px,calc(100vw-360px))] min-w-[520px] flex-col overflow-hidden rounded-2xl border border-rule-strong bg-card shadow-xl"
+      className="relative mb-2 flex max-h-[min(62vh,560px)] w-[min(780px,calc(100vw-360px))] min-w-[520px] flex-col overflow-hidden rounded-2xl border border-rule-strong bg-card shadow-xl"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
@@ -590,6 +574,7 @@ function Browser({
       }}
     >
       <div className="flex items-center gap-2 border-b border-rule p-3">
+        <span className="rounded-lg bg-accent/10 px-3 py-2 text-xs font-semibold text-accent">Slot {target+1} · {slots[target]?slotName(slots[target]!).name:"Empty"}</span>
         <label className="flex flex-1 items-center gap-2 rounded-lg border border-rule-strong bg-card-hover px-2.5 py-1.5 text-muted focus-within:border-accent">
           <SearchIcon size={15} />
           <input
@@ -604,6 +589,17 @@ function Browser({
           ✕
         </button>
       </div>
+      {pending && <div className="absolute inset-0 z-10 grid place-items-center bg-ink/20 backdrop-blur-sm" onClick={()=>setPending(null)}>
+        <div role="dialog" aria-label="Choose size" onClick={e=>e.stopPropagation()} className="w-80 rounded-2xl border border-rule bg-card p-5 text-center shadow-xl">
+          <div className="flex justify-center"><Thumb plant={pending} size={80}/></div>
+          <h3 className="mt-2 font-serif text-xl">{pending.name}</h3>
+          <p className="my-3 text-xs text-muted">Choose a size for slot {target+1}</p>
+          <div className="flex flex-wrap justify-center gap-2">{pending.sizes.map(s=><button key={s.size} type="button" className="rounded-xl border border-rule-strong px-4 py-3 text-sm font-semibold hover:bg-accent hover:text-white" onClick={()=>{
+            onChoose({kind:"plant",key:pending.key,size:s.size}); setAdded(pending.name+" · "+s.size+" added to slot "+(target+1));setPending(null);
+          }}>{s.size}</button>)}</div>
+          <button type="button" onClick={()=>setPending(null)} className="mt-4 text-xs text-muted">Cancel</button>
+        </div>
+      </div>}
       <div className="flex flex-wrap gap-1 border-b border-rule px-3 py-2">
         {CATEGORIES.map((c) => (
           <button
@@ -629,7 +625,7 @@ function Browser({
                 <button
                   key={p.key}
                   type="button"
-                  onClick={() => size && onChoose({ kind: "plant", key: p.key, size })}
+                  onClick={() => size && setPending(p)}
                   className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition hover:border-accent hover:bg-accent/5 ${
                     onBar ? "border-accent/50" : "border-rule"
                   }`}
@@ -659,7 +655,7 @@ function Browser({
                   <button
                     key={style}
                     type="button"
-                    onClick={() => onChoose({ kind: "surface", style })}
+                    onClick={() => {onChoose({kind:"surface",style});setAdded(style+" added to slot "+(target+1));}}
                     className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition hover:border-accent hover:bg-accent/5 ${
                       onBar ? "border-accent/50" : "border-rule"
                     }`}
@@ -725,6 +721,7 @@ function Browser({
           <p className="text-sm text-muted">Nothing matches “{query}”.</p>
         )}
       </div>
+      <div role="status" className="border-t border-rule px-4 py-2 text-xs text-muted">{added || "Select a slot below, then a plant or surface."}　·　Close to return to the plan</div>
     </div>
   );
 }

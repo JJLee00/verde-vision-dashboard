@@ -14,6 +14,7 @@ import type { HouseLooks } from "@/lib/house/look";
 import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } from "../gl/layer";
 import { createHost } from "./host";
 import { clamp, cross, dot, norm, rng, type Mesh, type V3 } from "./mesh";
+import { filled, RISEN, running, settled, STILL } from "./rise";
 import * as GLSL from "./shaders";
 import type { XZ } from "./shape";
 import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
@@ -27,6 +28,11 @@ export type LightLayer = GLLayer & {
   /** Whether it can show a house's roof and doors: not once it has given up
    *  and gone back to today's drawing. */
   readonly lit: boolean;
+  /** Built, and able to show itself at once — or never going to be. */
+  readonly ready: boolean;
+  /** How many seconds into building itself the yard is, for what's drawn
+   *  next. Past the end, it stands. */
+  rise(t: number): void;
 };
 export const isLight = (l: GLLayer | null | undefined): l is LightLayer => !!l && "step" in l;
 
@@ -448,7 +454,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     let tN: WebGLTexture | null = null;
     let tE: WebGLTexture | null = null;
     let fE: WebGLFramebuffer | null = null;
-    const SIZES: [keyof Pick<Mesh, "p" | "n" | "c" | "a">, number, number][] = [["p", 3, 12], ["n", 3, 12], ["c", 4, 4], ["a", 2, 8]];
+    const SIZES: [keyof Pick<Mesh, "p" | "n" | "c" | "a" | "o">, number, number][] = [["p", 3, 12], ["n", 3, 12], ["c", 4, 4], ["a", 2, 8], ["o", 4, 16]];
     const fill = (k: Part) => {
       const g = meshes[k];
       const q = place[k];
@@ -528,6 +534,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       buffer(12, 1, 3, gl.FLOAT, false);
       buffer(4, 2, 4, gl.UNSIGNED_BYTE, true);
       buffer(8, 3, 2, gl.FLOAT, false);
+      buffer(16, 4, 4, gl.FLOAT, false);
       ibo = gl.createBuffer()!;
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, NI * 4, gl.DYNAMIC_DRAW);
@@ -542,16 +549,27 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.bindVertexArray(vao);
       for (const k of list) if (place[k].ni) gl.drawElements(gl.TRIANGLES, place[k].ni, gl.UNSIGNED_INT, place[k].i0 * 4);
     };
+    /** How far on the yard is with building itself, in seconds. */
+    let clock = STILL;
+    /** The light's worked out for the yard as it will stand. */
+    const asBuilt = (go: () => void) => {
+      const was = clock;
+      clock = STILL;
+      go();
+      clock = was;
+    };
     /** Their depth alone: the ground with its pools cut out, then the rest. */
     const solid = (vp: M4, list: Part[]) => {
       if (list.includes("ground")) {
         gl.useProgram(P.cut.p);
         gl.uniformMatrix4fv(P.cut.u.uVP, false, vp);
+        gl.uniform1f(P.cut.u.uT, clock);
         mask(P.cut, 5);
         drawParts(["ground"]);
       }
       gl.useProgram(P.depth.p);
       gl.uniformMatrix4fv(P.depth.u.uVP, false, vp);
+      gl.uniform1f(P.depth.u.uT, clock);
       drawParts(list.filter((k) => k !== "ground"));
     };
 
@@ -626,6 +644,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     const fR = fbo([r0, r1, r2], rz);
 
     let yard: LitYard | null = null;
+    /** Metres down to the deepest pool's floor. */
+    let deepest = 0;
     let RAD = 14;
     let DEP = 40;
     const C: V3 = [0, 1, 0];
@@ -644,7 +664,19 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
 
     /** The plants' shadows, then everything's. The sky's light stands:
      *  plants take none of it. */
-    const castPlants = (list: GLPlant[]) => {
+    const cast = (list: GLPlant[]) => {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      if (castAt !== clock) {
+        // The walls' own map, which the plants are shaded by.
+        castAt = clock;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fW);
+        gl.viewport(0, 0, WH, WH);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        solid(svp, ["walls", "roofs", "pools"]);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, fL);
       gl.viewport(0, 0, SH, SH);
       gl.depthMask(true);
@@ -666,17 +698,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.viewport(0, 0, SH, SH);
       solid(svp, PARTS);
     };
+    let castAt = -1;
     /** What stands on the yard changed: the light all over again. */
     const relight = (list: GLPlant[]) => {
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.disable(gl.BLEND);
-      gl.depthMask(true);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fW);
-      gl.viewport(0, 0, WH, WH);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      solid(svp, ["walls", "roofs", "pools"]);
-      castPlants(list);
+      castAt = -1;
+      cast(list);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fR);
       gl.viewport(0, 0, RS, RS);
       gl.clearColor(0, 0, 0, 0);
@@ -719,7 +745,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         ms.set(m, i * 16);
         gl.viewport((i % 4) * c, (i >> 2) * c, c, c);
         gl.scissor((i % 4) * c, (i >> 2) * c, c, c);
-        solid(m, ["ground", "pools", "walls", "roofs"]);
+        asBuilt(() => solid(m, ["ground", "pools", "walls", "roofs"]));
       });
       gl.disable(gl.SCISSOR_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fE);
@@ -809,6 +835,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.uniform1f(pr.u.uFrame, n % 64);
     };
     const uMid = () => [mid[0] * FT, mid[1] * FT];
+    /** How far down the water still is. */
+    const drop = () => (clock === STILL ? 0 : deepest * (1 - filled(clock)));
     const scene = (vp: M4, eye: V3, clip: number, taps: number) => {
       const u = P.main.u;
       const whole = clip < -50;
@@ -827,6 +855,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.uniform1f(u.uClip, clip);
       bind(P.main, "uE", 0, tE);
       gl.uniform1f(u.uEk, K ? 1 / K : 0);
+      gl.uniform1f(u.uT, clock);
+      gl.uniform1f(u.uSeal, clock === STILL ? 1 : settled(clock));
+      gl.uniform1f(u.uDrop, drop());
       shadowOf(P.main, taps, 1);
       mask(P.main, 5);
       gl.activeTexture(gl.TEXTURE8);
@@ -857,7 +888,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     const paint = (T: Target, k: number) => {
       const c = camera(k, T.w, T.h);
       const taps = T.quick ? (lite ? 8 : 14) : lite ? 8 : 12;
-      const area = wet[0].ni ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
+      const area = wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
       const pool = area[2] > 1 && area[3] > 1;
       const mirror = pool && !lite;
       gl.disable(gl.BLEND);
@@ -890,6 +921,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         gl.uniform2fv(u.uMid, uMid());
         gl.uniform2f(u.uRes, T.w, T.h);
         gl.uniform2fv(u.uFoc, c.foc);
+        gl.uniform1f(u.uDrop, drop());
         gl.uniform1f(u.uRefl, mirror ? 1 : 0);
         bind(P.water, "uUnder", 0, T.two);
         shadowOf(P.water, 8, 1);
@@ -897,11 +929,14 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         mask(P.water, 5);
         gl.bindVertexArray(wet[0].vao);
         gl.drawElements(gl.TRIANGLES, wet[0].ni, gl.UNSIGNED_INT, 0);
-        if (wet[1].ni) {
+        const flow = clock === STILL ? 1 : running(clock);
+        if (wet[1].ni && flow > 0) {
           gl.useProgram(P.fall.p);
           gl.uniformMatrix4fv(P.fall.u.uVP, false, c.vp);
           if (P.fall.u.uEye) gl.uniform3fv(P.fall.u.uEye, c.e);
           gl.uniform2fv(P.fall.u.uMid, uMid());
+          gl.uniform1f(P.fall.u.uDrop, 0);
+          gl.uniform1f(P.fall.u.uFlow, flow);
           shadowOf(P.fall, 8, 1);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -987,8 +1022,12 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       get yard() { return yard; },
       baked: () => K >= skies(),
       bakeStep,
-      castPlants,
+      cast,
       relight,
+      /** Draws the yard as it is `t` seconds into building itself. */
+      riseTo(t: number) {
+        clock = t;
+      },
       layerOn,
       showFull: (amount: number) => full && show(full, full.acc!, full.accP!, n, amount),
       quickly(amount: number) {
@@ -1011,6 +1050,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         putMask(y.holes, y.rooms);
         putWet(0, y.water);
         putWet(1, y.falls);
+        deepest = 0;
+        for (let i = 1; i < y.pools.nv * 3; i += 3) deepest = Math.max(deepest, -y.pools.p[i]);
         put({ ground: y.ground, fine: y.fine, pools: y.pools });
         wantPhotos(y.photos);
       },
@@ -1110,12 +1151,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     }
     if (castKey !== bodyKey) {
       castKey = bodyKey;
-      stage.castPlants(turned);
+      stage.cast(turned);
     }
     if (!stage.baked()) stage.bakeStep();
     if (fade === 0 && stage.baked()) {
       fadeFrom = performance.now();
-      fade = 1e-4;
+      // Seen from straight above there's nothing to fade from yet.
+      fade = now && now.bodyA <= 0 ? 1 : 1e-4;
     } else if (fade < 1 && fade > 0) fade = Math.min(1, (performance.now() - fadeFrom) / FADE_MS);
   };
   /** The picture now, at once. */
@@ -1141,7 +1183,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     const gap = t - last;
     last = t;
     // Only the lit picture's own pace: not a first build, nor a fade.
-    if (gap > 400 || amount() < 1 || !stage?.baked()) return void (gaps = []);
+    if (gap > 400 || amount() < 1 || !stage?.baked() || risen !== STILL || now?.plants.some((p) => (p.up ?? 1) !== 1)) return void (gaps = []);
     gaps.push(gap);
     if (gaps.length < 16) return;
     const m = middle(gaps);
@@ -1159,7 +1201,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
   };
 
   const HOLD = 5;
+  let risen = STILL;
   return {
+    rise(t) {
+      risen = t < RISEN ? t : STILL;
+    },
     gpu,
     resize(w, h, s) {
       dpr = s;
@@ -1184,7 +1230,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       if (lost || gl.isContextLost() || !W || !H) return false;
       if (!stage?.yard && source) mid = [source.center[0], source.center[1]];
       const v = [view.eye, view.rt, view.up, view.focal, W, H, bodyA].join();
-      const body = plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}`).join();
+      stage?.riseTo(risen);
+      const body = `${risen}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.up ?? 1}`).join();
       const seen = plants.map((p) => `${+p.gold}${+p.picked}${p.lw}`).join() + JSON.stringify(yard === now?.yard ? "" : [yard.boundary, yard.removals]);
       const changed = { view: v !== viewKey, body: body !== bodyKey, seen: seen !== seenKey || yard !== now?.yard };
       now = { view, yard, plants, bodyA };
@@ -1199,8 +1246,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         return picture();
       }
       last = 0;
-      if (amount() < 1 || !stage?.baked() || due) {
+      if (amount() < 1 || !stage?.baked() || due || risen !== STILL || plants.some((p) => (p.up ?? 1) !== 1)) {
         n = 0;
+        last = 0;
         return picture();
       }
       if (changed.body) {
@@ -1255,6 +1303,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     },
     get lit() {
       return !off && !failed && !lost;
+    },
+    get ready() {
+      return off || failed || lost || (!!stage && !dirty && stage.baked() && fade > 0);
     },
     get materialRevision() {
       return host.layer.materialRevision;

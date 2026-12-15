@@ -48,6 +48,7 @@ import {
 import { clearSitePlan, saveHouseLooks, saveSitePlan } from "./actions";
 import { BUILDINGS, carryLook, lookOf, parseLooks, type HouseLook, type OpeningKind } from "@/lib/house/look";
 import { HousePanel } from "./house-panel";
+import { pavingFor } from "@/lib/pool/stone";
 import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./address-search";
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
@@ -340,6 +341,12 @@ export function SitePlanBuilder({
   const [openFrom, setOpenFrom] = useState<CameraSpot | null>(null);
   const [opened3d, setOpened3d] = useState(0);
   const [leaving3d, setLeaving3d] = useState(false);
+  const [in3d, setIn3d] = useState(false);
+  // A shape is part drawn on the sheet: the bar's Undo takes its last point.
+  const [tracing, setTracing] = useState(false);
+  // The 3D view gets ready while the pointer's on its button.
+  const [warm3d, setWarm3d] = useState(false);
+  const cool3d = useRef<ReturnType<typeof setTimeout>>(undefined);
   const opacity = layer === "design" ? designOpacity : siteOpacity;
   const setOpacity = layer === "design" ? setDesignOpacity : setSiteOpacity;
   const [placing, setPlacing] = useState<Placing | null>(null);
@@ -620,14 +627,20 @@ export function SitePlanBuilder({
     return shown ? spotOf(shown) : null;
   }
 
+  function readyUp() {
+    setOpenFrom(sheetSpot());
+    setIn3d(false);
+    setOpened3d((n) => n + 1);
+  }
+
   function changeView(v: "plan" | "3d") {
     if (v === view) return;
     setHouseOn(null);
     if (v === "3d") {
       // The 3D view plants and picks; shapes and lengths are the plan's.
       if (tool !== "select" && tool !== "place") onTool("select");
-      setOpenFrom(sheetSpot());
-      setOpened3d((n) => n + 1);
+      if (!warm3d) readyUp();
+      setWarm3d(false);
       setLeaving3d(false);
     } else {
       const spot = cam3d.current?.flatten(localNorth());
@@ -643,7 +656,7 @@ export function SitePlanBuilder({
   // The 3D view gone back to 2D stays long enough to tilt up and fade.
   useEffect(() => {
     if (!leaving3d) return;
-    const t = setTimeout(() => setLeaving3d(false), 900);
+    const t = setTimeout(() => setLeaving3d(false), 1260);
     return () => clearTimeout(t);
   }, [leaving3d]);
 
@@ -921,12 +934,12 @@ export function SitePlanBuilder({
   const previewID = pe.open?.tab === 4 ? pe.open.id : null;
   const project3d = useMemo(
     () => {
-      if (view !== "3d" && !leaving3d) return null;
+      if (view !== "3d" && !leaving3d && !warm3d) return null;
       const yard = staged ? { ...staged, houseLooks: doc.houseLooks } : sheetDesign(null, doc, projectName);
       if (!yard || !previewID) return yard;
       return {...yard, pools:yard.pools?.map(p=>p.id===previewID ? {...p,reached:null} : p)};
     },
-    [view, leaving3d, staged, doc, projectName, previewID]
+    [view, leaving3d, warm3d, staged, doc, projectName, previewID]
   );
 
   const status = walked
@@ -1041,6 +1054,12 @@ export function SitePlanBuilder({
           }));
         },
         onAnchor: placeActions,
+        surface: selected && doc.surfaces.some((x) => x.id === selected) ? selected : null,
+        onSurface: (id: string) => {
+          const x = doc.surfaces.find((q) => q.id.toLowerCase() === id.toLowerCase());
+          setHouseOn(null);
+          setSelected(x ? x.id : null);
+        },
         houses: {
           picked: houseShape ? houseOn!.id : null,
           opening: houseShape ? openingOn : null,
@@ -1266,7 +1285,20 @@ export function SitePlanBuilder({
                   type="button"
                   role="tab"
                   aria-selected={view === v}
-                  onClick={() => changeView(v)}
+                  onClick={() => {
+                    clearTimeout(cool3d.current);
+                    changeView(v);
+                  }}
+                  onPointerEnter={() => {
+                    if (v !== "3d") return;
+                    clearTimeout(cool3d.current);
+                    if (view === "3d" || leaving3d || warm3d) return;
+                    readyUp();
+                    setWarm3d(true);
+                  }}
+                  onPointerLeave={() => {
+                    if (v === "3d" && warm3d) cool3d.current = setTimeout(() => setWarm3d(false), 2500);
+                  }}
                   className={`min-w-16 rounded-full px-5 py-1.5 text-sm font-semibold transition ${
                     view === v ? "bg-accent text-white" : "text-body hover:text-ink"
                   }`}
@@ -1437,6 +1469,7 @@ export function SitePlanBuilder({
             apply={(change) => apply(change)}
             undo={() => dispatch({ type: "undo" })}
             redo={() => dispatch({ type: "redo" })}
+            onTracing={setTracing}
             canUndo={past.length > 0}
             canRedo={future.length > 0}
             selected={selected}
@@ -1494,9 +1527,11 @@ export function SitePlanBuilder({
             </div>
           )}
           {project3d && (
-            <Fade3D key={opened3d} leaving={leaving3d}>
+            <Fade3D key={opened3d} leaving={leaving3d} ready={in3d}>
               <Blueprint3D
                 openFrom={openFrom}
+                onOpening={() => setIn3d(true)}
+                hold={warm3d}
                 cameraRef={cam3d}
                 project={project3d}
                 projectName={projectName}
@@ -1559,9 +1594,10 @@ export function SitePlanBuilder({
                   setTool(x);
                   setToolFor((m) => ({ ...m, [target]: x }));
                 }}
-                canUndo={past.length > 0}
-                canRedo={future.length > 0}
-                onUndo={() => dispatch({ type: "undo" })}
+                canUndo={past.length > 0 || (tracing && view === "plan")}
+                canRedo={future.length > 0 && !tracing}
+                tracing={tracing && view === "plan"}
+                onUndo={() => (view === "plan" && sheet.current ? sheet.current.undoStep() : dispatch({ type: "undo" }))}
                 onRedo={() => dispatch({ type: "redo" })}
                 prices={prices}
                 editable={designEditable}
@@ -1960,17 +1996,20 @@ function Selection({
           {sf && (
             <label className="block text-xs font-semibold text-muted">
               Material
-              <select
-                value={sf.style}
-                onChange={(e) => updateSurface((x) => ({ ...x, style: e.target.value, stoneID: undefined }))}
-                className="mt-1 block w-full rounded-lg border border-rule-strong bg-card-hover px-2 py-1.5 text-sm font-normal text-ink"
-              >
+              <span className="mt-1.5 grid grid-cols-2 gap-2">
                 {materials.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={sf.style === m}
+                    onClick={() => sf.style !== m && updateSurface((x) => ({ ...x, style: m, stoneID: undefined }))}
+                    className="overflow-hidden rounded-lg border border-rule-strong bg-card text-left transition hover:border-accent aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+                  >
+                    <span className="block h-14 bg-cover bg-center" style={{ backgroundImage: `url(/materials/yard_${pavingFor(m)?.key ?? "concrete"}.webp)` }} />
+                    <span className="block truncate px-2 py-1.5 text-[11px] font-semibold text-body">{m}</span>
+                  </button>
                 ))}
-              </select>
+              </span>
             </label>
           )}
           {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneFor(stoneOf(p.finish))?.name))).map(id=>id && (
@@ -2133,18 +2172,19 @@ const planImagePath = (owner: string, projectId: string, ext: string) => `${owne
 
 /** The 3D view's box: fades in over the sheet when it opens, and out
  *  again — after it has tilted back up — when it's leaving for 2D. */
-function Fade3D({ leaving, children }: { leaving: boolean; children: React.ReactNode }) {
+function Fade3D({ leaving, ready, children }: { leaving: boolean; ready: boolean; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  // The sheet stays until the 3D view can go straight in (or gives up).
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     const a = leaving
-      ? el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, delay: 600, fill: "forwards", easing: "ease-in" })
-      : el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
+      ? el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, delay: 950, fill: "forwards", easing: "ease-in-out" })
+      : el.animate([{ opacity: 0 }, { opacity: ready ? 1 : 0 }], { duration: 240, fill: "forwards", easing: "ease-in-out" });
     return () => a.cancel();
-  }, [leaving]);
+  }, [leaving, ready]);
   return (
-    <div ref={box} className={`absolute inset-0 bg-[#ebe0cb] ${leaving ? "pointer-events-none" : ""}`}>
+    <div ref={box} className={`absolute inset-0 bg-[#ebe0cb] ${leaving || !ready ? "pointer-events-none" : ""}`}>
       {children}
     </div>
   );

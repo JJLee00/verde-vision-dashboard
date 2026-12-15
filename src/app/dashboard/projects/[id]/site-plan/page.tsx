@@ -4,7 +4,7 @@ import { getMembership } from "@/lib/org";
 import { FIXTURE_PROJECT } from "@/lib/viewer/fixture";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
 import { pricesFromRows } from "@/lib/price-book";
-import { FIXTURE_DESIGNED, FIXTURE_PLAN, fixtureWalked } from "@/lib/site-plan/fixture";
+import { FIXTURE_DESIGNED, FIXTURE_MASSED, FIXTURE_PLAN, fixtureWalked } from "@/lib/site-plan/fixture";
 import { readPlan } from "@/lib/site-plan/plan";
 import { placedAt, placedPlan, walkFit, yardPlan } from "@/lib/site-plan/placed";
 import { headsetDrew } from "@/lib/site-plan/sheet-design";
@@ -29,6 +29,7 @@ export default async function SitePlanPage({
   if (id === "fixture" && process.env.NODE_ENV === "development") {
     // ?design=1: with a design drawn on it. ?walked=1: after a corner walk.
     // ?yard=1: made on the headset. ?new=1: nothing yet, at the start.
+    // ?full=1: planted in masses.
     const q = await searchParams;
     if (q.yard) {
       const yard = yardPlan(FIXTURE_PROJECT);
@@ -53,7 +54,7 @@ export default async function SitePlanPage({
       <SitePlanBuilder
         projectId="fixture"
         projectName={FIXTURE_PROJECT.projectName}
-        initial={walked ? placedPlan(walked.plan, walked.project) : q.new ? null : q.design ? FIXTURE_DESIGNED : FIXTURE_PLAN}
+        initial={walked ? placedPlan(walked.plan, walked.project) : q.new ? null : q.full ? FIXTURE_MASSED : q.design ? FIXTURE_DESIGNED : FIXTURE_PLAN}
         readOnly={walked ? PLACED("Nov 12", true) : null}
         designReadOnly={null}
         walked={walked && fit ? { project: walked.project, fit } : null}
