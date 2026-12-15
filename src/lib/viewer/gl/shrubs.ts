@@ -245,7 +245,7 @@ function hopseed(b: MeshBuilder, x: number, z: number, h: number, rw: number, ro
     if (!sp.inner) b.outline(leaves, 6);
   }
   b.tris(t0, true, false);
-  b.lines(l0, INK_EDGE, GOLD_EDGE, false, b.once());
+  b.lines(l0, INK_EDGE, GOLD_EDGE, false, b.once(), true);
 }
 
 function whiteDawn(b: MeshBuilder, x: number, z: number, h: number, rw: number, rot: number, id: string) {
@@ -351,7 +351,7 @@ function yellowBells(b: MeshBuilder, x: number, z: number, h: number, rw: number
   for (let i = 0; i < leafEdges.length; i += 2) b.outline(leafEdges[i], leafEdges[i + 1][0]);
   b.lines(l0, INK_EDGE, GOLD_EDGE, true, once);
   const l1 = b.line.length;
-  for (let i = 0; i < bloomEdges.length; i += 2) b.outline(bloomEdges[i], bloomEdges[i + 1][0]);
+  for (let i = 0; i < bloomEdges.length; i += 2) b.outline(bloomEdges[i], bloomEdges[i + 1][0], true);
   b.lines(l1, rgba("rgba(112,72,12,0.85)"), GOLD_8, true, once);
 }
 
@@ -377,10 +377,10 @@ function redBird(b: MeshBuilder, x: number, z: number, h: number, rw: number, ro
   const once = b.once();
   const l0 = b.line.length;
   b.outline(fronds, FROND.length);
-  b.lines(l0, INK_EDGE, GOLD_EDGE, false, once);
+  b.lines(l0, INK_EDGE, GOLD_EDGE, false, once, true);
   const l1 = b.line.length;
-  b.outline(blooms, BLOOM.length);
-  b.lines(l1, rgba(pal.edge), rgba(gpal.edge), false, once);
+  b.outline(blooms, BLOOM.length, true);
+  b.lines(l1, rgba(pal.edge), rgba(gpal.edge), false, once, true);
 
   // The flower stalks, each its own stroke, then the stamens.
   const s1 = b.strokes;

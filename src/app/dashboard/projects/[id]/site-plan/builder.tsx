@@ -1494,6 +1494,7 @@ export function SitePlanBuilder({
               setTool("select");
             }}
             editable={editable}
+            surfacesEditable={view === "plan" && designEditable}
             origin={origin}
             frame={framing ? null : frame}
             initialBox={frame}
@@ -1725,6 +1726,11 @@ export function SitePlanBuilder({
                   say={say}
                   prices={prices}
                   poolCover={poolCover}
+                  onShape={() => {
+                    const id = selected;
+                    switchLayer("site");
+                    setSelected(id);
+                  }}
                 />
               )}
               <Schedule
@@ -1748,7 +1754,7 @@ export function SitePlanBuilder({
               <Selection
                 doc={doc}
                 selected={selected}
-                editable={siteEditable}
+                editable={doc.surfaces.some((x) => x.id === selected) ? designEditable : siteEditable}
                 apply={apply}
                 onSelect={setSelected}
                 say={say}
@@ -1876,6 +1882,7 @@ function Selection({
   say,
   prices,
   poolCover = [],
+  onShape,
 }: {
   doc: Doc;
   selected: string | null;
@@ -1886,6 +1893,9 @@ function Selection({
   prices: Record<string, number>;
   /** The ground pools built in the headset take: a surface is priced less it. */
   poolCover?: XZ[][];
+  /** On the Design tab, where a surface has only its material: to its shape,
+   *  on the Blueprint tab. */
+  onShape?: () => void;
 }) {
   if (!selected) return null;
   const shape = shapeOf(doc, selected);
@@ -1912,7 +1922,7 @@ function Selection({
   }
 
   function remove() {
-    if (locked) return say(`The ${nameOf(doc, selected!)} is locked. Unlock it to delete it.`);
+    if (locked) return say(`The ${nameOf(doc, selected!)} is locked. Unlock it${onShape ? " on the Blueprint tab" : ""} to delete it.`);
     apply((d) => removeShape(d, selected!));
     onSelect(null);
   }
@@ -1993,7 +2003,7 @@ function Selection({
               </select>
             </label>
           )}
-          {sf && (
+          {sf && onShape && (
             <label className="block text-xs font-semibold text-muted">
               Material
               <span className="mt-1.5 grid grid-cols-2 gap-2">
@@ -2012,7 +2022,7 @@ function Selection({
               </span>
             </label>
           )}
-          {sf && !locked && Array.from(new Set(doc.pools.map(p=>stoneFor(stoneOf(p.finish))?.name))).map(id=>id && (
+          {sf && onShape && !locked && Array.from(new Set(doc.pools.map(p=>stoneFor(stoneOf(p.finish))?.name))).map(id=>id && (
             <button type="button" key={id} className="flex w-full items-center gap-2 rounded-xl border border-rule p-2 text-left text-xs hover:border-accent"
               onClick={()=>updateSurface(x=>({...x,style:"Travertine",stoneID:id}))}>
               <span className="h-12 w-16 rounded-lg bg-cover" style={{backgroundImage:`url(/materials/coping_${stoneFor(id)?.name}.webp)`}}/>
@@ -2046,59 +2056,73 @@ function Selection({
               </span>
             </label>
           )}
-          <div className="flex flex-wrap gap-2">
-            <SmallButton
-              onClick={() => apply((d) => setLocked(d, selected!, !locked))}
-              title={locked ? "Unlock it to move or change it" : "Lock it so it can't be moved by accident"}
-              on={locked}
-            >
-              <span className="flex items-center gap-1">
-                <LockIcon open={!locked} size={13} />
-                {locked ? "Unlock" : "Lock"}
-              </span>
-            </SmallButton>
-            {!circle && !locked && (
-              <SmallButton
-                onClick={() => {
-                  const next = toggleSmooth(doc, selected!);
-                  const t = shapeOf(next, selected!)!;
-                  if (crosses(withCurves(t.pts, t.smooth, t.closed), t.closed)) return say("Smoothing this one would make its edges cross.");
-                  apply(() => next);
-                }}
-                title={smoothed ? "Make every corner sharp again" : "Curve the outline smoothly through its corners"}
-                on={smoothed}
-              >
-                Smooth
+          {onShape && (
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={onShape} className="text-xs font-semibold text-accent underline-offset-2 hover:underline">
+                Edit shape on Blueprint
+              </button>
+              <SmallButton onClick={remove} title="Delete (⌫)" danger>
+                Delete
               </SmallButton>
-            )}
-            {!circle && points.length >= 3 && !locked && (
-              <SmallButton onClick={square} title="Turn nearly-square corners exactly square">
-                Square corners
-              </SmallButton>
-            )}
-            {(f || sf) && (
-              <SmallButton
-                onClick={() => {
-                  const copy = duplicate(doc, selected!);
-                  if (copy) {
-                    apply(() => copy.doc);
-                    onSelect(copy.id);
-                  }
-                }}
-                title="Duplicate (⌘D)"
-              >
-                Duplicate
-              </SmallButton>
-            )}
-            <SmallButton onClick={remove} title="Delete (⌫)" danger>
-              Delete
-            </SmallButton>
-          </div>
-          <p className="text-[11px] leading-relaxed text-faint">
-            {locked
-              ? "Locked: it can't be moved, reshaped or deleted until it's unlocked."
-              : "Drag a corner to move it, a dot mid-edge to add one, the round handle to turn it. Smooth curves the outline through its corners — gentle ones; sharp turns stay sharp. Double-click a corner to switch it between smooth and sharp. Click a corner, then ⌫, to take it out."}
-          </p>
+            </div>
+          )}
+          {!onShape && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <SmallButton
+                  onClick={() => apply((d) => setLocked(d, selected!, !locked))}
+                  title={locked ? "Unlock it to move or change it" : "Lock it so it can't be moved by accident"}
+                  on={locked}
+                >
+                  <span className="flex items-center gap-1">
+                    <LockIcon open={!locked} size={13} />
+                    {locked ? "Unlock" : "Lock"}
+                  </span>
+                </SmallButton>
+                {!circle && !locked && (
+                  <SmallButton
+                    onClick={() => {
+                      const next = toggleSmooth(doc, selected!);
+                      const t = shapeOf(next, selected!)!;
+                      if (crosses(withCurves(t.pts, t.smooth, t.closed), t.closed)) return say("Smoothing this one would make its edges cross.");
+                      apply(() => next);
+                    }}
+                    title={smoothed ? "Make every corner sharp again" : "Curve the outline smoothly through its corners"}
+                    on={smoothed}
+                  >
+                    Smooth
+                  </SmallButton>
+                )}
+                {!circle && points.length >= 3 && !locked && (
+                  <SmallButton onClick={square} title="Turn nearly-square corners exactly square">
+                    Square corners
+                  </SmallButton>
+                )}
+                {(f || sf) && (
+                  <SmallButton
+                    onClick={() => {
+                      const copy = duplicate(doc, selected!);
+                      if (copy) {
+                        apply(() => copy.doc);
+                        onSelect(copy.id);
+                      }
+                    }}
+                    title="Duplicate (⌘D)"
+                  >
+                    Duplicate
+                  </SmallButton>
+                )}
+                <SmallButton onClick={remove} title="Delete (⌫)" danger>
+                  Delete
+                </SmallButton>
+              </div>
+              <p className="text-[11px] leading-relaxed text-faint">
+                {locked
+                  ? "Locked: it can't be moved, reshaped or deleted until it's unlocked."
+                  : "Drag a corner to move it, a dot mid-edge to add one, the round handle to turn it. Smooth curves the outline through its corners — gentle ones; sharp turns stay sharp. Double-click a corner to switch it between smooth and sharp. Click a corner, then ⌫, to take it out."}
+              </p>
+            </>
+          )}
         </div>
       )}
     </section>

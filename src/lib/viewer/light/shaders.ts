@@ -245,7 +245,14 @@ void main(){ vec4 s=vec4(0.); float w=0.; for(int i=-9;i<=9;i++){ float k=exp(-f
  *  their own colours, and `uMix` of it over today's drawing. */
 export const OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; out vec4 o;
+in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;
+// A picture with fewer pixels than the screen, its edges drawn up again:
+// never past its neighbours, so nothing rings.
+vec4 crisp(sampler2D s){
+  vec4 c=texture(s,vU); if(uSharp.z<=0.) return c;
+  vec4 a=texture(s,vU+vec2(uSharp.x,0.)),b=texture(s,vU-vec2(uSharp.x,0.)),d=texture(s,vU+vec2(0.,uSharp.y)),e=texture(s,vU-vec2(0.,uSharp.y));
+  return clamp(c+(c-(a+b+d+e)*.25)*uSharp.z,min(c,min(min(a,b),min(d,e))),max(c,max(max(a,b),max(d,e))));
+}
 vec3 agx(vec3 v){
   const mat3 m=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
   v=m*max(v,vec3(1e-6)); v=clamp(log2(v),-12.47393,4.026069); v=(v+12.47393)/16.5; vec3 a=v*v,b=a*a;
@@ -257,7 +264,7 @@ vec3 agxo(vec3 v){
 }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 void main(){
-  vec4 t=texture(uT,vU)/uK,pl=texture(uP,vU)/uK; float d=length((vU-.5)*vec2(uAsp,1.));
+  vec4 t=crisp(uT)/uK,pl=crisp(uP)/uK; float d=length((vU-.5)*vec2(uAsp,1.));
   vec3 paper=mix(vec3(.945,.872,.760),vec3(.838,.752,.684),smoothstep(.15,1.05,length((vU-vec2(.38,.62))*vec2(uAsp*.8,1.))));
   float gr=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
   vec3 c=(t.rgb/max(t.a,1e-3)+texture(uB,vU).rgb*.16)*1.30,x=agx(c);

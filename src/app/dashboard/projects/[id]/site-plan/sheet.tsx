@@ -407,6 +407,7 @@ export function Sheet({
   target,
   onDrawn,
   editable,
+  surfacesEditable = editable,
   origin,
   frame,
   initialBox,
@@ -461,6 +462,9 @@ export function Sheet({
   onTracing?: (on: boolean) => void;
   /** False while framing the view, and on a plan that's been placed. */
   editable: boolean;
+  /** The same for the design's surfaces, whose shapes are worked on from
+   *  either tab. */
+  surfacesEditable?: boolean;
   origin: LatLng | null;
   /** The locked frame; the photo is cut to it. Null while framing. */
   frame: PlanFrame | null;
@@ -571,6 +575,8 @@ export function Sheet({
 
   const tool: Tool = editable ? toolProp : toolProp === "measure" ? "measure" : "select";
   const shown = live ?? doc;
+  /** Whether what's picked can be changed. */
+  const mine = selected && shown.surfaces.some((x) => x.id === selected) ? surfacesEditable : editable;
   // Each surface a pool stands in: its square feet less the pool, and where
   // its name goes clear of it (the PDF's rules, lib/pools.ts).
   const poolRound = useMemo(() => {
@@ -864,13 +870,7 @@ export function Sheet({
       // Ties go to the later shape: it's drawn on top.
       if (s <= score) [best, score] = [id, s];
     };
-    if (layer === "design") {
-      // Plants lie on top of the surfaces they're planted beside.
-      const plant = plantAt(shownPlants, p, v.ppm);
-      if (plant) return plant;
-      // Pools lie over the surfaces round them.
-      const pool = poolAt(shown.pools, p);
-      if (pool) return pool;
+    const surfaceAt = () => {
       for (const s of shown.surfaces) {
         if (s.shape === "circle") {
           const d = dist(p, s.points[0]);
@@ -884,6 +884,15 @@ export function Sheet({
         else if (pointInPolygon(p, ring)) consider(s.id, polygonArea(ring));
       }
       return best;
+    };
+    if (layer === "design") {
+      // Plants lie on top of the surfaces they're planted beside.
+      const plant = plantAt(shownPlants, p, v.ppm);
+      if (plant) return plant;
+      // Pools lie over the surfaces round them.
+      const pool = poolAt(shown.pools, p);
+      if (pool) return pool;
+      return surfaceAt();
     }
     const nearRun = (pts: XZ[], closed: boolean) => {
       const n = closed ? pts.length : pts.length - 1;
@@ -906,13 +915,14 @@ export function Sheet({
       } else if (nearRun(ring, true)) consider(f.id, 0);
       else if (pointInPolygon(p, ring)) consider(f.id, polygonArea(ring));
     }
-    return best;
+    // The design's surfaces, where nothing traced is under the pointer.
+    return best ?? surfaceAt();
   }
 
   /** The selected shape's handles, in screen pixels. A locked shape has
    *  none: it can be looked at, not changed. */
   function handlesOf(id: string | null, v: View) {
-    if (!id || !editable || tool !== "select") return null;
+    if (!id || !mine || tool !== "select") return null;
     const plant = shownPlants.find((x) => x.id === id);
     if (plant) {
       const [cx, cy] = toScreen(v, size, [plant.x, plant.z]);
@@ -1205,7 +1215,7 @@ export function Sheet({
         return;
       }
       // A locked shape stays put: dragging it pans instead.
-      if (editable && !shapeOf(shown, hit)?.locked) {
+      if (mine && !shapeOf(shown, hit)?.locked) {
         gesture.current = { kind: "move", id: hit, base: shown, start: at, from: p, moved: false };
       } else pan(null);
       return;
@@ -1531,7 +1541,7 @@ export function Sheet({
   });
 
   function removeSelected() {
-    if (!editable || !selected) return;
+    if (!mine || !selected) return;
     if (plantOf(doc, selected) || doc.pools.some((q) => q.id === selected)) {
       apply((d) => removeShape(d, selected));
       onSelect(null);
@@ -1539,14 +1549,14 @@ export function Sheet({
     }
     const s = shapeOf(doc, selected);
     if (!s) return;
-    if (s.locked) return say(`The ${nameOf(doc, selected)} is locked. Unlock it to delete it.`);
+    if (s.locked) return say(`The ${nameOf(doc, selected)} is locked. Unlock it${layer === "design" ? " on the Blueprint tab" : ""} to delete it.`);
     apply((d) => removeShape(d, selected));
     onSelect(null);
     setVertexSel(null);
   }
 
   function smoothSelected() {
-    if (!editable || !selected) return;
+    if (!mine || !selected) return;
     const s = shapeOf(doc, selected);
     if (!s) return;
     if (s.locked) return say(`The ${nameOf(doc, selected)} is locked. Unlock it to change it.`);
@@ -1557,7 +1567,7 @@ export function Sheet({
   }
 
   function duplicateSelected() {
-    if (!editable || !selected) return;
+    if (!mine || !selected) return;
     const copy = duplicate(doc, selected);
     if (copy) {
       apply(() => copy.doc);
@@ -1592,7 +1602,7 @@ export function Sheet({
         redo();
         return;
       }
-      if (mod && e.key.toLowerCase() === "d" && editable && selected) {
+      if (mod && e.key.toLowerCase() === "d" && mine && selected) {
         e.preventDefault();
         duplicateSelected();
         return;
@@ -1633,7 +1643,7 @@ export function Sheet({
             else setDraft({ ...active, points: active.points.slice(0, -1) });
             return;
           }
-          if (!editable || !selected) return;
+          if (!mine || !selected) return;
           if (plantOf(doc, selected) || doc.pools.some((q) => q.id === selected)) return removeSelected();
           const s = shapeOf(doc, selected);
           if (!s) return;
@@ -1764,12 +1774,12 @@ export function Sheet({
 
   // The selected shape's toolbar, under it — or over it, near the bottom.
   const bar = (() => {
-    if (!sel || !editable || tool !== "select" || live) return null;
+    if (!sel || !mine || tool !== "select" || live) return null;
     const ring = sel.radius != null ? circleBox(sel.pts[0], sel.radius) : outline(sel);
     const scr = ring.map(S);
     const ys = scr.map((p) => p[1]);
     const xs = scr.map((p) => p[0]);
-    const w = (sel.feature || sel.surface ? 150 : 116) + (sel.radius == null ? 80 : 0);
+    const w = layer === "design" ? 40 : (sel.feature || sel.surface ? 150 : 116) + (sel.radius == null ? 80 : 0);
     const x = Math.min(size.w - 56 - w / 2, Math.max(12 + w / 2, (Math.min(...xs) + Math.max(...xs)) / 2));
     const floor = size.h - inset;
     let y = Math.max(...ys) + 30;
@@ -1790,7 +1800,7 @@ export function Sheet({
           ? "crosshair"
           : (frameCursor ??
             (overNow
-              ? editable && (overNow === selected || group.includes(overNow))
+              ? mine && (overNow === selected || group.includes(overNow))
                 ? "move"
                 : "pointer"
               : "default"));
@@ -1808,7 +1818,7 @@ export function Sheet({
           tool,
           target,
           pts.length,
-          editable,
+          mine,
           frame != null,
           group.length ? "group" : sel ? (sel.locked ? "locked" : "open") : selPlant ? "plant" : null,
           layer,
@@ -2205,18 +2215,20 @@ export function Sheet({
           style={{ left: bar.x, top: bar.y }}
           {...shield}
         >
-          <button
-            type="button"
-            title={sel.locked ? "Unlock it to move or change it" : "Lock it so it can't be moved by accident"}
-            onClick={() => apply((d) => setLocked(d, selected, !sel.locked))}
-            className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${
-              sel.locked ? "bg-accent/15 text-accent" : "text-body hover:bg-card-hover hover:text-ink"
-            }`}
-          >
-            <LockIcon open={!sel.locked} />
-            {sel.locked ? "Locked" : "Lock"}
-          </button>
-          {sel.radius == null && (
+          {layer === "site" && (
+            <button
+              type="button"
+              title={sel.locked ? "Unlock it to move or change it" : "Lock it so it can't be moved by accident"}
+              onClick={() => apply((d) => setLocked(d, selected, !sel.locked))}
+              className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition ${
+                sel.locked ? "bg-accent/15 text-accent" : "text-body hover:bg-card-hover hover:text-ink"
+              }`}
+            >
+              <LockIcon open={!sel.locked} />
+              {sel.locked ? "Locked" : "Lock"}
+            </button>
+          )}
+          {layer === "site" && sel.radius == null && (
             <button
               type="button"
               title={
@@ -2233,7 +2245,7 @@ export function Sheet({
               Smooth
             </button>
           )}
-          {(sel.feature || sel.surface) && (
+          {layer === "site" && (sel.feature || sel.surface) && (
             <BarButton title="Duplicate (⌘D)" onClick={duplicateSelected}>
               <CopyIcon />
             </BarButton>
@@ -2640,7 +2652,7 @@ function hint(
         if (!editable) return "Click a plant or surface to see it. Drag to pan, scroll to zoom.";
         if (selection === "plant") return "Drag it to move it; the round handle turns it, and so does R. Shift-click another to pick it too.";
         if (selection === "group") return "Drag any of them to move them all. Shift-click to add one or take one out.";
-        if (selection === "locked") return "Locked: it can't be moved or changed. Unlock it to work on it.";
+        if (selection === "locked") return "Locked: it can't be moved. Unlock it on the Blueprint tab.";
         if (selection === "open") return "Drag a corner to move it, or a dot mid-edge to add one. Change its material on the right.";
         return "Pick a slot on the bar (or 1–7), then click the plan. In Edit, click a plant to change it — shift-drag to pick several.";
       }

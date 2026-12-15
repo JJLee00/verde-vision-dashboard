@@ -52,8 +52,36 @@ const TURN = Math.atan2(-0.43, -0.44) - Math.atan2(SUN[2], SUN[0]);
 
 const TW = 1024;
 const RS = 48;
-/** The most pixels of the quick picture, by how hard the computer finds it. */
-const QUICK = [1.5e6, 0.9e6, 0.5e6, 0.28e6];
+/** What the picture gives up while the view moves, by how hard the computer
+ *  finds it. Its pixels cost little beside the leaves, tiles and stones in
+ *  it, so it stays sharp: what goes is what nobody sees go. `px` is the most
+ *  pixels, `taps` how finely the edge of a shadow's drawn, `lines` how many
+ *  pixels to a foot leaves need to have their own outlines (under that, only
+ *  the tone of them), and `lite` a simpler yard. */
+const EASE = [
+  { px: 3.2e6, taps: 14, lines: 40, lite: false },
+  { px: 2.2e6, taps: 8, lines: 80, lite: false },
+  { px: 1.8e6, taps: 8, lines: Infinity, lite: true },
+  { px: 1.25e6, taps: 8, lines: Infinity, lite: true },
+];
+/** The fewest of the page's own pixels it's ever drawn with. */
+const LEAST = 0.56;
+/** How far down those a computer had to go, kept a week so it needn't find
+ *  out again. */
+const KEPT = "vv-view-ease";
+const keptEase = (gpu: string) => {
+  try {
+    const k = JSON.parse(localStorage.getItem(KEPT) ?? "null");
+    return k?.gpu === gpu && Date.now() - k.at < 6048e5 ? clamp(k.ease | 0, 0, EASE.length - 1) : 0;
+  } catch {
+    return 0;
+  }
+};
+const keepEase = (gpu: string, ease: number) => {
+  try {
+    localStorage.setItem(KEPT, JSON.stringify({ gpu, ease, at: Date.now() }));
+  } catch {}
+};
 const FADE_MS = 550;
 
 type M4 = Float32Array;
@@ -251,8 +279,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
   let dpr = 1;
   let W = 0; // the canvas, in its own pixels
   let H = 0;
-  let lite = small || SMALL.test(gpu);
-  let level = 0;
+  let ease = Math.max(small || SMALL.test(gpu) ? 2 : 0, keptEase(gpu));
+  let lite = EASE[ease].lite;
   /** It couldn't keep up at all: today's drawing from here on. */
   let off = false;
   let now: { view: GLView; yard: GLYard; plants: GLPlant[]; bodyA: number } | null = null;
@@ -822,8 +850,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       const k = Math.min(1, Math.sqrt(most / Math.max(1, W * H)));
       return target(Math.max(4, Math.round(W * k)), Math.max(4, Math.round(H * k)), isQuick);
     };
-    const fullSet = () => (full ??= sized(lite ? 1.6e6 : 3.8e6, false));
-    const quickSet = () => (quick ??= sized(QUICK[level] * (lite ? 0.55 : 1), true));
+    const fullSet = () => (full ??= sized(lite ? 2.4e6 : 3.8e6, false));
+    const quickSet = () => (quick ??= sized(Math.max(EASE[ease].px, (LEAST * W * H) / (dpr * dpr)), true));
 
     const shadowOf = (pr: Prog, taps: number, unit: number) => {
       const texel = (2 * RAD) / SH;
@@ -887,7 +915,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     };
     const paint = (T: Target, k: number) => {
       const c = camera(k, T.w, T.h);
-      const taps = T.quick ? (lite ? 8 : 14) : lite ? 8 : 12;
+      const taps = T.quick ? EASE[ease].taps : lite ? 8 : 12;
       const area = wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
       const pool = area[2] > 1 && area[3] > 1;
       const mirror = pool && !lite;
@@ -960,7 +988,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         soft: 0.098 / (2 * RAD), margin: Math.max(0.08, ((2 * RAD) / WH) * 2) / DEP, lit: LIT, dim: DIM,
       };
       host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, marks, []);
-      host.run({ job: 1, m: inFeet(mul4(c.vp, turnedFeet(PLANT_Y))), view: turnView(view), dpr: s, part: "plants", bodyA, light }, NO_YARD, turned);
+      host.run({ job: 1, m: inFeet(mul4(c.vp, turnedFeet(PLANT_Y))), view: turnView(view), dpr: s, part: "plants", bodyA, light, hurried: T.quick ? EASE[ease].lines : 0 }, NO_YARD, turned);
       if (T.quick) blit(T.plants, T.fPl, T.w, T.h);
       gl.disable(gl.DEPTH_TEST);
     };
@@ -997,6 +1025,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.uniform1f(P.out.u.uK, k);
       gl.uniform1f(P.out.u.uAsp, W / H);
       gl.uniform1f(P.out.u.uMix, amount);
+      gl.uniform3f(P.out.u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
       quad();
     };
     /** Another layer on the still picture. */
@@ -1182,22 +1211,21 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     const t = performance.now();
     const gap = t - last;
     last = t;
-    // Only the lit picture's own pace: not a first build, nor a fade.
+      // Only the lit picture's own pace: not a first build, nor a fade.
     if (gap > 400 || amount() < 1 || !stage?.baked() || risen !== STILL || now?.plants.some((p) => (p.up ?? 1) !== 1)) return void (gaps = []);
     gaps.push(gap);
-    if (gaps.length < 16) return;
+    if (gaps.length < 12) return;
     const m = middle(gaps);
     gaps = [];
     if (m < Math.max(25, cap * 1.35)) return;
-    if (level < QUICK.length - 1) {
-      level++;
-      stage.dropQuick();
-    } else if (!lite) {
-      lite = true;
-      level = 1;
-      dirty = true;
-      stage.dropTargets();
-    } else if (m > 70) off = true;
+    if (ease < EASE.length - 1) {
+      ease = Math.min(EASE.length - 1, ease + (m > 60 ? 2 : 1));
+      keepEase(gpu, ease);
+      if (EASE[ease].lite && !lite) {
+        lite = dirty = true;
+        stage.dropTargets();
+      } else stage.dropQuick();
+    } else if (m > 110) off = true;
   };
 
   const HOLD = 5;

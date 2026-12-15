@@ -17,6 +17,8 @@ export type Run = {
   dpr: number;
   part: GLPart;
   bodyA: number;
+  /** Without the leaves' outlines, where they're small (see `GLLayer.draw`). */
+  hurried?: number;
   /** For job 1: the light on it. */
   light?: {
     /** The screen back to the yard, and the yard to the sun's map. */
@@ -138,7 +140,7 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
       gl.enable(gl.DEPTH_TEST);
       if (r.job === 2) gl.disable(gl.BLEND);
       layer.resize(r.view.W, r.view.H, r.dpr);
-      const ok = layer.draw(r.view, yard, plants, r.bodyA, r.part);
+      const ok = layer.draw(r.view, yard, plants, r.bodyA, r.part, r.hurried);
       run = null;
       gl.disable(gl.BLEND);
       gl.disable(gl.STENCIL_TEST);

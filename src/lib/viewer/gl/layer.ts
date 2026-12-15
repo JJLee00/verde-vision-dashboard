@@ -11,7 +11,7 @@ import { colors, paving, pavingFor, stoneFor } from "../../pool/stone";
 
 import { buildPlant, plantKey, type GLPlant } from "./shrubs";
 import { buildYard, yardFrame, yardKey, SAND, GRID, type GLYard, type YardShapes, type YardStep } from "./yard";
-import { BSTRIDE, ESTRIDE, FSTRIDE, KSTRIDE, LSTRIDE, MeshBuilder, SSTRIDE, VSTRIDE, type Built, type Cam, type Frame, type Op } from "./mesh";
+import { BSTRIDE, ESTRIDE, FSTRIDE, KSTRIDE, LSTRIDE, MeshBuilder, SSTRIDE, VSTRIDE, INK_STEP, type Built, type Cam, type Frame, type Op } from "./mesh";
 import { CT_FINGERS } from "../bodies/chaste";
 
 export type { GLPlant } from "./shrubs";
@@ -43,9 +43,16 @@ export type GLLayer = {
   readonly materialRevision: number;
   resize(W: number, H: number, dpr: number): void;
   /** False when it can't (the context was lost): the canvas draws it all. */
-  draw(view: GLView, yard: GLYard, plants: GLPlant[], bodyA: number, part?: GLPart): boolean;
+  /** `hurried` leaves the leaves' outlines off, their tone kept, on a plant
+   *  where a foot is under that many pixels: over half of what a yard of
+   *  shrubs costs to draw. */
+  draw(view: GLView, yard: GLYard, plants: GLPlant[], bodyA: number, part?: GLPart, hurried?: number): boolean;
   dispose(): void;
 };
+
+/** Outlines as wide as they look: leaves are mostly seen aslant, which
+ *  narrows them and not their outlines. */
+const HURRIED_INK = 1.3;
 
 /* ── shaders ── */
 
@@ -66,7 +73,10 @@ vec2 scr(vec3 p) {
 // projection, plus the local map times its offset from that. `uBias`
 // draws it that many feet nearer than it stands. With `uFlat`, it takes
 // the depth of its sprig's centre — a face of an agave drawn in the
-// canvas's paint order (see `Placed` in mesh.ts).
+// canvas's paint order (see `Placed` in mesh.ts). With `uInk`, outlines
+// are left off and each shape takes the tone its own would give it: the
+// width of one in feet, and how strong the ink is, which is uInkL round a
+// leaf and uInkF round a flower.
 const FILL_VS = `#version 300 es
 uniform mat4 uM;
 uniform vec2 uView;
@@ -89,6 +99,9 @@ layout(location = 6) in vec3 aK;
 out vec4 vC;
 out highp vec3 vStone;
 uniform bool uYard;
+uniform vec2 uInk;
+uniform vec4 uInkL;
+uniform vec4 uInkF;
 ${SCREEN}
 void main() {
   if (uCull > 1.5 ? dot(aN.xyz, -uFw) - aD <= 0.0 : uCull > 0.5 && dot(aN.xyz, uEye) - aD < 0.0) {
@@ -116,6 +129,11 @@ void main() {
   }
   gl_Position = c;
   vC = uLine.a > 0.0 ? uLine : (uGold > 0.5 ? aG : aC);
+  if (uInk.y > 0.0 && aN.w != 0.0) {
+    float inked = 1.0 - exp(-abs(aN.w) * 127.0 * ${INK_STEP.toFixed(1)} * uInk.x);
+    vec4 ink = aN.w < 0.0 ? uInkF : uInkL;
+    vC.rgb = mix(vC.rgb, ink.rgb, inked * min(1.0, ink.a * uInk.y));
+  }
 }`;
 
 // One texture unit per shared source, independent of the number of
@@ -1104,7 +1122,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     return {texture,key,started:false};
   });
   gl.activeTexture(gl.TEXTURE0);
-  const fill = program(FILL_VS, STONE_FS, [...samplers,"uYard","uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA"]);
+  const fill = program(FILL_VS, STONE_FS, [...samplers,"uYard","uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA", "uInk", "uInkL", "uInkF"]);
   const stroke = program(STROKE_VS, STROKE_FS, [
     "uM",
     "uView",
@@ -1425,7 +1443,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
         cv.height = h;
       }
     },
-    draw(view, yard, list, bodyA, part) {
+    draw(view, yard, list, bodyA, part, hurried = 0) {
       if (lost || gl.isContextLost()) return false;
       const { rt, up, fw, focal, W, H } = view;
       // Moved for a plant that's drawn smaller than it's built (see `sizeTo`).
@@ -1859,6 +1877,15 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
           };
           const pib = card.wide ? 4 : 2;
           const pit = card.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+          const toned = foot * dpr < hurried;
+          if (hurried) {
+            // A shrub's leaves are outlined first, then its flowers.
+            const edges = card.ops.flatMap((op) => (op.kind === "lines" && !op.always ? [p.gold ? op.gold : op.colour] : []));
+            bind(fill);
+            gl.uniform2f(fill.u.uInk, HURRIED_INK / Math.max(foot * dpr, 1e-3), toned && edges.length ? Math.max(1, p.lw * 0.45 * dpr) : 0);
+            for (const [u, c] of [[fill.u.uInkL, edges[0]], [fill.u.uInkF, edges[1] ?? edges[0]]] as const)
+              if (c) gl.uniform4f(u, c[0] / 255, c[1] / 255, c[2] / 255, c[3] / 255);
+          }
           card.ops.forEach((op, i) => {
             // A cactus's or an agave's parts: some show only near enough,
             // and are placed through the local map at the plant.
@@ -1892,6 +1919,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
               gl.disable(gl.POLYGON_OFFSET_FILL);
               gl.depthMask(false);
             } else if (op.kind === "lines") {
+              if (toned && !op.always) return;
               bind(fill);
               gl.bindVertexArray(card.vao);
               const c = p.gold ? op.gold : op.colour;
@@ -2055,6 +2083,10 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
           });
         }
         sizeTo(1, 0, 0);
+        if (hurried) {
+          bind(fill);
+          gl.uniform2f(fill.u.uInk, 0, 0);
+        }
       }
       for (const [k, m] of plants) {
         if (!m.used) {

@@ -104,7 +104,17 @@ export type Op =
       /** drawn only when the plant is picked, not when it's only hovered */
       picked?: boolean;
     } & Placed)
-  | { kind: "lines"; first: number; count: number; colour: Rgba; gold: Rgba; cull: boolean; once: number }
+  | {
+      kind: "lines";
+      first: number;
+      count: number;
+      colour: Rgba;
+      gold: Rgba;
+      cull: boolean;
+      once: number;
+      /** so much of a plant with leaves this thin that it's never left off */
+      always?: boolean;
+    }
   | ({
       kind: "strokes";
       first: number;
@@ -272,6 +282,10 @@ const put4 = (u: Uint8Array, o: number, c: Rgba) => {
   u[o + 3] = c[3];
 };
 
+/** Feet of outline to a square foot of leaf, to a step of the byte it's
+ *  kept in (see `outline`). */
+export const INK_STEP = 2;
+
 export type V3 = ArrayLike<number>;
 
 export class MeshBuilder {
@@ -380,10 +394,26 @@ export class MeshBuilder {
     return bases;
   }
 
-  /** Closed outlines round shapes `shapes` returned. */
-  outline(bases: number[], corners: number) {
+  /** Closed outlines round shapes `shapes` returned. Each corner also keeps
+   *  how much outline its shape has for its size, so a picture that's drawn
+   *  in a hurry can tone the shape for its outline and leave the lines off
+   *  (see `uInk`): under 0 for a flower's, which is drawn in brown. */
+  outline(bases: number[], corners: number, flower = false) {
     for (const b of bases) {
       for (let k = 0; k < corners; k++) this.line.push(b + k, b + ((k + 1) % corners));
+      const F = this.v.f;
+      const at = (k: number) => ((b + (k % corners)) * this.v.stride) >> 2;
+      const o = at(0);
+      let round = 0;
+      const area = [0, 0, 0];
+      for (let k = 0; k < corners; k++) {
+        const [p, q] = [at(k), at(k + 1)];
+        round += Math.hypot(F[q] - F[p], F[q + 1] - F[p + 1], F[q + 2] - F[p + 2]);
+        const [u, v] = [[0, 1, 2].map((i) => F[p + i] - F[o + i]), [0, 1, 2].map((i) => F[q + i] - F[o + i])];
+        for (let i = 0; i < 3; i++) area[i] += (u[(i + 1) % 3] * v[(i + 2) % 3] - u[(i + 2) % 3] * v[(i + 1) % 3]) / 2;
+      }
+      const much = Math.max(1, Math.min(127, Math.round(round / Math.max(Math.hypot(...area), 1e-6) / INK_STEP)));
+      for (let k = 0; k < corners; k++) this.v.i[(b + k) * this.v.stride + 23] = flower ? -much : much;
     }
   }
 
@@ -572,8 +602,8 @@ export class MeshBuilder {
   tris(first: number, depth: boolean, cull: boolean | 2, o?: Placed & { offset?: number; bias?: number; picked?: boolean }) {
     if (this.tri.length > first) this.ops.push({ kind: "tris", first, count: this.tri.length - first, depth, cull, ...o });
   }
-  lines(first: number, colour: Rgba, gold: Rgba, cull: boolean, once: number) {
-    if (this.line.length > first) this.ops.push({ kind: "lines", first, count: this.line.length - first, colour, gold, cull, once });
+  lines(first: number, colour: Rgba, gold: Rgba, cull: boolean, once: number, always = false) {
+    if (this.line.length > first) this.ops.push({ kind: "lines", first, count: this.line.length - first, colour, gold, cull, once, always });
   }
   strokeRun(
     first: number,
