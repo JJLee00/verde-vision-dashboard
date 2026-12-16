@@ -148,6 +148,10 @@ const plants = chunks.map((chunk) => {
     return map[c];
   };
 
+  // Furniture states its footprint in a generated comment just above the
+  // entry ("footprint-cm: 200 x 75"); plan symbols draw it as that rectangle.
+  const footprint = chunk.match(/footprint-cm:\s*([\d.]+)\s*x\s*([\d.]+)/);
+
   return {
     key: plantKey(name),
     name,
@@ -165,6 +169,7 @@ const plants = chunks.map((chunk) => {
     bloomPeriod: str("bloomPeriod"),
     growthRate: enumCase("growthRate", GROWTH_RAW, "growthRate"),
     lifespan: enumCase("lifespan", LIFESPAN_RAW, "lifespan"),
+    ...(footprint ? { footprintCm: [Number(footprint[1]), Number(footprint[2])] } : {}),
   };
 });
 

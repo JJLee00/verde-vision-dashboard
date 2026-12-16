@@ -25,6 +25,8 @@
 // small symbol is denser than it would otherwise be; the gain is that the
 // drawing holds still.
 
+import appCatalog from "@/lib/catalog.json";
+
 export type EdgeKind =
   | "plain"
   | "poly"
@@ -889,7 +891,32 @@ export const BY_KIND: Record<string, PlanSymbol> = {
   palm: { edge: "spiky", n: 11, d: 0.5, interior: radial(11, 1.2, 0.1, 1.0), centre: "hub" },
   saguaro: { edge: "tooth", n: 22, d: 0.08, centre: "hub" },
   light: { edge: "pathlight", n: 0, d: 0, centre: "none" },
+  furniture: FOOTPRINT(1, 1),
 };
+
+/** Furniture is drawn as its footprint: a rectangle W × D, scaled so its
+ *  corners touch the unit circle (the plan radius is half the longer side
+ *  in the app, so this keeps the mark inside it). */
+function FOOTPRINT(w: number, d: number): PlanSymbol {
+  const diag = Math.hypot(w, d);
+  const x = w / diag;
+  const y = d / diag;
+  return {
+    edge: "poly",
+    n: 0,
+    d: 0,
+    centre: "none",
+    polys: [[[x, y], [-x, y], [-x, -y], [x, -y]]],
+  };
+}
+
+for (const plant of appCatalog.plants as { category: string; sizes?: { modelName?: string }[]; footprintCm?: number[] }[]) {
+  if (plant.category !== "Furniture" || !plant.footprintCm) continue;
+  const [w, d] = plant.footprintCm;
+  for (const size of plant.sizes ?? []) {
+    if (size.modelName && !SYMBOLS[size.modelName]) SYMBOLS[size.modelName] = FOOTPRINT(w, d);
+  }
+}
 
 /** The symbol for a placed model. `null` means "draw nothing here" — the
  *  pool prefab brings its own footprint. */

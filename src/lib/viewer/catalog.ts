@@ -27,7 +27,8 @@ export type GlyphKind =
   | "shrub"
   | "boulder"
   | "poolPrefab"
-  | "light";
+  | "light"
+  | "furniture";
 
 export type SpeciesMeta = {
   code: string; // short plan-symbol label, e.g. "HM"
@@ -562,6 +563,35 @@ export const CATALOG: Record<string, SpeciesMeta> = {
     prices: {},
   },
 };
+
+// Furniture made by the Asset Swarm is described entirely by the app's
+// catalog (category Furniture, one size), so its entries are derived here
+// rather than written out: a short code from the name's initials, unique
+// across the whole table.
+for (const plant of appCatalog.plants) {
+  if (plant.category !== "Furniture") continue;
+  const used = new Set(Object.values(CATALOG).map((m) => m.code));
+  const initials = plant.name
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase())
+    .join("")
+    .slice(0, 3);
+  let code = initials;
+  for (let i = 2; used.has(code); i++) code = `${initials}${i}`;
+  for (const size of plant.sizes ?? []) {
+    if (!size.modelName || CATALOG[size.modelName]) continue;
+    CATALOG[size.modelName] = {
+      code,
+      name: plant.name,
+      kind: "furniture",
+      matureHeightFt: plant.matureHeightFt ?? 3,
+      matureWidthFt: plant.matureWidthFt ?? 3,
+      renderHeightFt: plant.matureHeightFt ?? 3,
+      prices: {},
+    };
+  }
+}
 
 /** Mature spread as the app states it, keyed by the model name a placement
  *  carries. Built once from the generated catalog. */

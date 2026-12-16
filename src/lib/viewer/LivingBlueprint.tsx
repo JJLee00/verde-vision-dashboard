@@ -5890,7 +5890,7 @@ export function LivingBlueprint({
     function drawInstance(inst: Instance, g: number, t: number, snap = false) {
       const { meta } = inst;
       const { sel, hover } = picksOf(inst);
-      const grows = !["boulder", "poolPrefab", "light"].includes(meta.kind);
+      const grows = !["boulder", "poolPrefab", "light", "furniture"].includes(meta.kind);
       const rising = clock < growth.until && meta.kind !== "poolPrefab";
       const up = rising ? upNow(inst.id) : 1;
       const gr = grows ? g : 1;
@@ -6549,7 +6549,7 @@ export function LivingBlueprint({
 
     /** How tall and how wide a plant is drawn, in feet. */
     function matureOf(inst: Instance, g: number) {
-      const grows = !["boulder", "poolPrefab", "light"].includes(inst.meta.kind);
+      const grows = !["boulder", "poolPrefab", "light", "furniture"].includes(inst.meta.kind);
       const sf = sizeFactor(inst.model, inst.meta.kind, inst.scale);
       return { h: inst.meta.renderHeightFt * (grows ? g : 1) * sf, rw: (inst.meta.matureWidthFt / 2) * (grows ? g : 1) * sf };
     }
