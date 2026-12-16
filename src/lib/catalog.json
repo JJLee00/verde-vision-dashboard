@@ -1461,7 +1461,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        76,
+        94
+      ]
     },
     {
       "key": "teak adirondack chair",
@@ -1487,7 +1491,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        107,
+        107
+      ]
     },
     {
       "key": "round concrete fire pit",
@@ -1513,7 +1521,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        340,
+        66
+      ]
     },
     {
       "key": "stainless grill island with sink",
@@ -1539,11 +1551,15 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        200,
+        70
+      ]
     },
     {
-      "key": "aluminum sling pool lounger",
-      "name": "Aluminum Sling Pool Lounger",
+      "key": "aluminum sling lounger",
+      "name": "Aluminum Sling Lounger",
       "botanicalName": null,
       "category": "Furniture",
       "thumbnail": "vv_lounger_aluminum_sling_thumb",
@@ -1561,11 +1577,15 @@
       "sun": "Full Sun",
       "water": "Low",
       "origin": null,
-      "description": "Aluminum Sling Pool Lounger, made of powder-coated white aluminum, gray textilene mesh fabric and black plastic. About 200 × 70 × 90 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "description": "Aluminum Sling Lounger, made of powder-coated white aluminum, gray textilene mesh fabric and black plastic. About 200 × 70 × 90 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        200,
+        75
+      ]
     },
     {
       "key": "wicker chaise lounge with arms",
@@ -1591,7 +1611,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        366,
+        305
+      ]
     },
     {
       "key": "modern aluminum louvered pergola",
@@ -1617,7 +1641,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        490,
+        400
+      ]
     },
     {
       "key": "painted wood 4 post lattice pergola",
@@ -1643,7 +1671,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        240,
+        120
+      ]
     },
     {
       "key": "cedar raised garden bed",
@@ -1669,7 +1701,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        100,
+        40
+      ]
     },
     {
       "key": "concrete rectangular planter box",
@@ -1695,7 +1731,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        55,
+        55
+      ]
     },
     {
       "key": "sculpted terracotta urn planter",
@@ -1721,7 +1761,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        200,
+        80
+      ]
     },
     {
       "key": "acacia cushioned outdoor sofa",
@@ -1747,7 +1791,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        180,
+        90
+      ]
     },
     {
       "key": "acacia wood dining table",
@@ -1773,7 +1821,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        70,
+        70
+      ]
     },
     {
       "key": "round aluminum bistro table",
@@ -1799,7 +1851,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        274,
+        183
+      ]
     },
     {
       "key": "outdoor aluminum table tennis table",
