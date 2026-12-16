@@ -1,6 +1,6 @@
 {
-  "source": "Verde-Vision app PlantItem.sampleCatalog",
-  "generatedAt": "2026-11-03",
+  "source": "Verde-Vision app PlantItem.sampleCatalog (incl. FurnitureCatalog.swift)",
+  "generatedAt": "2026-12-16",
   "sizeOrder": [
     "1g",
     "5g",
@@ -10,7 +10,8 @@
     "48\" Box",
     "Small",
     "Medium",
-    "Large"
+    "Large",
+    "Each"
   ],
   "laborDefaults": {
     "1g": 15,
@@ -21,7 +22,8 @@
     "48\" Box": 650,
     "Small": 55,
     "Medium": 95,
-    "Large": 150
+    "Large": 150,
+    "Each": 0
   },
   "plants": [
     {
@@ -1424,7 +1426,7 @@
           "modelName": "DesertSpoonLg"
         }
       ],
-      "matureHeightFt": 5,
+      "matureHeightFt": 4,
       "matureWidthFt": 6,
       "sun": "Full Sun",
       "water": "Low",
@@ -1434,6 +1436,396 @@
       "bloomPeriod": "Late spring – summer, a single tall flower pole (not modelled)",
       "growthRate": "Slow",
       "lifespan": "Long-lived (25+ yrs)"
+    },
+    {
+      "key": "teak 3 seat bench",
+      "name": "Teak 3-Seat Bench",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_bench_teak_3seat_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVBenchTeak3seat"
+        }
+      ],
+      "matureHeightFt": 3,
+      "matureWidthFt": 4.9,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Teak 3-Seat Bench, made of teak wood and brushed stainless steel. About 150 × 62 × 90 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "teak adirondack chair",
+      "name": "Teak Adirondack Chair",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_chair_teak_adirondack_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVChairTeakAdirondack"
+        }
+      ],
+      "matureHeightFt": 3.2,
+      "matureWidthFt": 3.1,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Teak Adirondack Chair, made of teak wood and brushed stainless steel. About 76 × 94 × 97 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "round concrete fire pit",
+      "name": "Round Concrete Fire Pit",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_firepit_concrete_round_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVFirepitConcreteRound"
+        }
+      ],
+      "matureHeightFt": 1.2,
+      "matureWidthFt": 3.5,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Round Concrete Fire Pit, made of cast concrete, black lava rock and stainless steel. About 107 × 107 × 38 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "stainless grill island with sink",
+      "name": "Stainless Grill Island with Sink",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_grill_island_stainless_sink_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVGrillIslandStainlessSink"
+        }
+      ],
+      "matureHeightFt": 4.9,
+      "matureWidthFt": 11.2,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Stainless Grill Island with Sink, made of brushed stainless steel, stacked travertine stone veneer and chrome. About 340 × 66 × 150 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "aluminum sling pool lounger",
+      "name": "Aluminum Sling Pool Lounger",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_lounger_aluminum_sling_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVLoungerAluminumSling"
+        }
+      ],
+      "matureHeightFt": 3,
+      "matureWidthFt": 6.6,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Aluminum Sling Pool Lounger, made of powder-coated white aluminum, gray textilene mesh fabric and black plastic. About 200 × 70 × 90 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "wicker chaise lounge with arms",
+      "name": "Wicker Chaise Lounge with Arms",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_lounger_wicker_armrest_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVLoungerWickerArmrest"
+        }
+      ],
+      "matureHeightFt": 3.1,
+      "matureWidthFt": 6.6,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Wicker Chaise Lounge with Arms, made of dark brown resin wicker, beige outdoor fabric cushion and powder-coated aluminum frame. About 200 × 75 × 95 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "modern aluminum louvered pergola",
+      "name": "Modern Aluminum Louvered Pergola",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_pergola_aluminum_louvered_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVPergolaAluminumLouvered"
+        }
+      ],
+      "matureHeightFt": 8.7,
+      "matureWidthFt": 12,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Modern Aluminum Louvered Pergola, made of powder-coated charcoal aluminum and brushed stainless steel. About 366 × 305 × 265 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "painted wood 4 post lattice pergola",
+      "name": "Painted Wood 4-Post Lattice Pergola",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_pergola_wood_4post_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVPergolaWood4post"
+        }
+      ],
+      "matureHeightFt": 9.5,
+      "matureWidthFt": 16.1,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Painted Wood 4-Post Lattice Pergola, made of taupe painted wood and galvanized steel bolts. About 490 × 400 × 290 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "cedar raised garden bed",
+      "name": "Cedar Raised Garden Bed",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_planter_cedar_raised_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVPlanterCedarRaised"
+        }
+      ],
+      "matureHeightFt": 1.3,
+      "matureWidthFt": 7.9,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Cedar Raised Garden Bed, made of natural cedar wood and galvanized steel. About 240 × 120 × 40 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "concrete rectangular planter box",
+      "name": "Concrete Rectangular Planter Box",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_planter_concrete_rectangular_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVPlanterConcreteRectangular"
+        }
+      ],
+      "matureHeightFt": 1.5,
+      "matureWidthFt": 3.3,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Concrete Rectangular Planter Box, made of light grey cast concrete and dark potting soil. About 100 × 40 × 45 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "sculpted terracotta urn planter",
+      "name": "Sculpted Terracotta Urn Planter",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_planter_terracotta_urn_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVPlanterTerracottaUrn"
+        }
+      ],
+      "matureHeightFt": 2.3,
+      "matureWidthFt": 1.8,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Sculpted Terracotta Urn Planter, made of unglazed terracotta clay and dark potting soil. About 55 × 55 × 70 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "acacia cushioned outdoor sofa",
+      "name": "Acacia Cushioned Outdoor Sofa",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_sofa_acacia_cushioned_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVSofaAcaciaCushioned"
+        }
+      ],
+      "matureHeightFt": 2.6,
+      "matureWidthFt": 6.6,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Acacia Cushioned Outdoor Sofa, made of acacia wood, outdoor fabric cushion and stainless steel hardware. About 200 × 80 × 78 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "acacia wood dining table",
+      "name": "Acacia Wood Dining Table",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_table_acacia_dining_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVTableAcaciaDining"
+        }
+      ],
+      "matureHeightFt": 2.5,
+      "matureWidthFt": 5.9,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Acacia Wood Dining Table, made of acacia wood and stainless steel. About 180 × 90 × 75 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "round aluminum bistro table",
+      "name": "Round Aluminum Bistro Table",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_table_aluminum_bistro_round_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVTableAluminumBistroRound"
+        }
+      ],
+      "matureHeightFt": 2.4,
+      "matureWidthFt": 2.3,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Round Aluminum Bistro Table, made of powder-coated aluminum and brushed aluminum. About 70 × 70 × 73 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "outdoor aluminum table tennis table",
+      "name": "Outdoor Aluminum Table Tennis Table",
+      "botanicalName": null,
+      "category": "Furniture",
+      "thumbnail": "vv_tabletennis_aluminum_outdoor_thumb",
+      "sizes": [
+        {
+          "size": "Each",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "VVTabletennisAluminumOutdoor"
+        }
+      ],
+      "matureHeightFt": 3,
+      "matureWidthFt": 9,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": "Outdoor Aluminum Table Tennis Table, made of matte blue painted aluminum composite, white painted edge lines, powder-coated black steel and black nylon mesh net. About 274 × 183 × 91 cm (W × D × H). Made by the Verde Vision Asset Swarm.",
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
     }
   ],
   "surfaces": [
