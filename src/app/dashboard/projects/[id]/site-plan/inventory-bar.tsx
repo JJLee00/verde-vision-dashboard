@@ -10,10 +10,11 @@
 
 import "./inventory.css";
 import { useEffect, useRef, useState } from "react";
-import { PLANTS, plantForKey, type CatalogPlant } from "@/lib/design-edit";
+import { PLANTS, plantForKey, thumbnailURL, type CatalogPlant } from "@/lib/design-edit";
 import { OFFERED_SURFACES, plantPrice, surfaceRate } from "@/lib/site-plan/design";
 import type { PlanPlant, PlanSurface } from "@/lib/site-plan/plan";
-import { SurfaceSwatch } from "./drawing";
+import { surfaceCase, SurfaceSwatch } from "./drawing";
+import { Niche, PencilStrip, usePencilMarks } from "./pencil-bar";
 import { CursorIcon, PlusIcon, RedoIcon, RulerIcon, SearchIcon, UndoIcon } from "./icons";
 import { money, SURFACE_TOOLS, Thumb } from "./design-panels";
 import type { Tool } from "./sheet";
@@ -102,6 +103,7 @@ export function InventoryBar({
   editable,
   onPool,
   poolsNote = null,
+  pencil = false,
 }: {
   addRef?:React.RefObject<HTMLButtonElement|null>;
   slots: Slot[];
@@ -128,7 +130,10 @@ export function InventoryBar({
    *  be built here, and `poolsNote` says why. */
   onPool?: (pick: PoolPick) => void;
   poolsNote?: string | null;
+  /** Drawn in coloured pencil, like the 3D view it's over. */
+  pencil?: boolean;
 }) {
+  const marks = usePencilMarks(pencil);
   const box = useRef<HTMLDivElement>(null);
   // The slot whose sizes are open, and the slot the catalog fills.
   const [pop, setPop] = useState<number | null>(null);
@@ -261,7 +266,8 @@ export function InventoryBar({
         </div>
       )}
 
-      <div className="vv-tools" aria-label="Design inventory" role="group">
+      <div className={pencil ? "vv-tools vv-pencil" : "vv-tools"} style={marks} aria-label="Design inventory" role="group">
+        {pencil && <PencilStrip />}
         <BarButton on={false} title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo}>
           <UndoIcon size={21} />{tracing?"Undo point":"Undo"}
         </BarButton>
@@ -272,7 +278,7 @@ export function InventoryBar({
           <CursorIcon />
           Edit
         </BarButton>
-        <span className="mx-0.5 w-px self-stretch bg-rule" aria-hidden />
+        <span data-divider className="mx-0.5 w-px self-stretch bg-rule" aria-hidden />
         {slots.map((slot, i) => (
           <SlotButton
             key={i}
@@ -281,6 +287,7 @@ export function InventoryBar({
             on={moving!=null?moving===i:browsing!=null?browsing===i:(armed || onBare) && i===active}
             open={pop === i || browsing === i}
             prices={prices}
+            pencil={pencil}
             disabled={!editable}
             onClick={() => click(i)}
             onDoubleClick={() => {if(slot && browsing==null && moving==null) setPop(p=>p===i?null:i);}}
@@ -289,7 +296,7 @@ export function InventoryBar({
             onDrop={() => drop(i)}
           />
         ))}
-        <span className="mx-0.5 w-px self-stretch bg-rule" aria-hidden />
+        <span data-divider className="mx-0.5 w-px self-stretch bg-rule" aria-hidden />
         <BarButton
           buttonRef={addRef}
           on={browsing != null}
@@ -328,6 +335,7 @@ function SlotButton({
   on,
   open,
   prices,
+  pencil,
   disabled,
   onClick,
   onDoubleClick,
@@ -340,6 +348,7 @@ function SlotButton({
   on: boolean;
   open: boolean;
   prices: Record<string, number>;
+  pencil: boolean;
   disabled: boolean;
   onClick: () => void;
   onDoubleClick: () => void;
@@ -393,7 +402,9 @@ function SlotButton({
       className={"vv-slot"+(over || open?" vv-target":"")}
     >
       <span className="vv-index">{index+1}</span>
-      {info?.plant ? <Thumb plant={info.plant} size={52}/> : slot?.kind==="surface" ?
+      {pencil ? (
+        <Niche index={index} plant={info?.plant ? thumbnailURL(info.plant) : null} surface={slot?.kind === "surface" ? surfaceCase(slot.style) : null} on={on} />
+      ) : info?.plant ? <Thumb plant={info.plant} size={52}/> : slot?.kind==="surface" ?
         <span className="overflow-hidden rounded-lg"><SurfaceSwatch style={slot.style} size={50}/></span>:null}
     </button>
   );
@@ -422,7 +433,7 @@ function BarButton({
       disabled={disabled}
       onClick={onClick}
       className={`flex w-[60px] flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition disabled:opacity-40 ${
-        on ? "border-accent/30 bg-accent/10 text-accent" : "border-transparent text-body hover:bg-card-hover hover:text-ink"
+        on ? "vv-on border-accent/30 bg-accent/10 text-accent" : "border-transparent text-body hover:bg-card-hover hover:text-ink"
       }`}
     >
       {children}

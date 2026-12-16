@@ -49,6 +49,26 @@ export function slopesOf(b: Building): V3[][] {
   if (!framed) return [wallsOf(b.outline).map((w): V3 => [w.a[0], b.height + PARAPET, w.a[1]])];
   return framed.roof.faces.map((f) => f.pts.map((p): V3 => [p.x, eaveY + p.up * PITCH, p.z]));
 }
+/** The lines of its roof, to be ruled: eaves, then ridges, valleys and the
+ *  sloping edges of a gable. */
+export function roofEdges(b: Building): [a: V3, b: V3, eave: boolean][] {
+  const framed = roofFor(b);
+  if (!framed) return [];
+  const eaveY = b.height - EAVES * PITCH + 0.1;
+  const at = (p: { x: number; z: number; up: number }, lift: number): V3 => [p.x, eaveY + p.up * PITCH + lift, p.z];
+  const out: [V3, V3, boolean][] = [];
+  for (const f of framed.roof.faces) {
+    if (f.gable) for (const foot of [f.pts[0], f.pts[1]]) out.push([at(foot, 0.04), at(f.pts[2], 0.04), false]);
+    else
+      f.pts.forEach((p, i) => {
+        const q = f.pts[(i + 1) % f.pts.length];
+        if (Math.max(p.up, q.up) < 0.01) out.push([at(p, -0.02), at(q, -0.02), true]);
+      });
+  }
+  for (const s of framed.roof.seams) out.push([at(s.a, s.kind === "ridge" ? 0.17 : 0.02), at(s.b, s.kind === "ridge" ? 0.17 : 0.02), false]);
+  return out;
+}
+
 /** How high its walls are where doors and windows go. */
 export const wallTop = (b: Building) => b.height + (b.look.roof === "flat" ? PARAPET : 0.04);
 

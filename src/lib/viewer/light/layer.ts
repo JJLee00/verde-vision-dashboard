@@ -12,14 +12,20 @@
 
 import type { HouseLooks } from "@/lib/house/look";
 import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } from "../gl/layer";
-import { createHost } from "./host";
+import { createHost, type Run } from "./host";
 import { clamp, cross, dot, norm, rng, type Mesh, type V3 } from "./mesh";
+import * as PENCIL from "./pencil";
 import { filled, RISEN, running, settled, STILL } from "./rise";
 import * as GLSL from "./shaders";
 import type { XZ } from "./shape";
 import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
 
+/** How the yard's drawn: in late light, or in coloured pencil (pencil.ts). */
+export type ViewLook = "light" | "pencil";
+
 export type LightLayer = GLLayer & {
+  /** Which look it has. Another one is got ready first, then shown. */
+  look(l: ViewLook): void;
   /** What stands on the yard. Only what changed is built again. */
   set(source: YardSource, looks: HouseLooks | null | undefined): void;
   /** The view is as it was last drawn: a moment more on the picture. False
@@ -83,6 +89,8 @@ const keepEase = (gpu: string, ease: number) => {
   } catch {}
 };
 const FADE_MS = 550;
+/** One look dissolving into another. */
+const SWAP_MS = 420;
 
 type M4 = Float32Array;
 const mul4 = (a: ArrayLike<number>, b: ArrayLike<number>): M4 => {
@@ -144,16 +152,16 @@ function canLight() {
 }
 
 /** The lit view, or today's where a browser can't draw it. */
-export function createViewLayer(cv: HTMLCanvasElement, small = false): GLLayer | null {
+export function createViewLayer(cv: HTMLCanvasElement, small = false, look: ViewLook = "light"): GLLayer | null {
   if (canLight()) {
-    const layer = createLightLayer(cv, small);
+    const layer = createLightLayer(cv, small, look);
     if (layer) return layer;
   }
   return createGLLayer(cv);
 }
 
 /** `small` starts it on less, for a view that's a picture on a page. */
-function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | null {
+function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook): LightLayer | null {
   const context = cv.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!context || !context.getExtension("EXT_color_buffer_float")) return null;
   const gl = context;
@@ -215,7 +223,21 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
   } as const;
   type Names = keyof typeof NEEDED;
   // Started now and left to the browser; asked after each frame.
-  const started = Object.entries(NEEDED).map(([k, [v, f]]) => [k, start(v, f)] as const);
+  const begin = (list: Record<string, readonly [string, string]>) => Object.entries(list).map(([k, [v, f]]) => [k, start(v, f)] as const);
+  const started = begin(NEEDED);
+  /** The pencil's own, which only start once it's asked for. */
+  const PENS = {
+    main: [GLSL.MAIN_VS, PENCIL.pencilFS(PHOTOS.length)],
+    water: [GLSL.WATER_VS, PENCIL.PENCIL_WATER_FS],
+    line: [PENCIL.LINE_VS, PENCIL.LINE_FS],
+    out: [GLSL.QUAD, PENCIL.PENCIL_OUT_FS],
+  } as const;
+  type Pens = Record<keyof typeof PENS, Prog>;
+  let pensStarted = look === "pencil" ? begin(PENS) : null;
+  let pens: Pens | null = null;
+  let pensFailed = false;
+  /** Whether what's drawn now is in pencil. */
+  const penned = () => (look === "pencil" ? pens : null);
 
   /* ── textures and what's drawn into ── */
   const tex = (w: number, h: number, inner: number, format: number, type: number, linear = false) => {
@@ -322,7 +344,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
   const NO_YARD: GLYard = { ground: { pts: [[0, 0], [0, 0], [0, 0]], x0: 0, x1: 0, z0: 0, z1: 0 }, boundary: [], features: [], hardscape: [], pools: [], removals: [] };
 
   /** The camera, in metres. `k` picks a spot in the pixel and on the lens. */
-  const camera = (k: number, w: number, h: number) => {
+  const camera = (k: number, w: number, h: number, sharp = false) => {
     const v = now!.view;
     const eye: V3 = [(v.eye[0] - mid[0]) * FT, v.eye[1] * FT, (v.eye[2] - mid[1]) * FT];
     const [x, y, z] = [v.rt, v.up, v.fw.map((q) => -q)];
@@ -334,7 +356,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     let e = eye;
     let [ox, oy] = [0, 0];
     if (k > 0) {
-      const r = Math.sqrt(halton(k, 5)) * 0.0035 * far * Math.min(1, (v.H / v.focal) * 0.9);
+      const r = sharp ? 0 : Math.sqrt(halton(k, 5)) * 0.0035 * far * Math.min(1, (v.H / v.focal) * 0.9);
       const t = halton(k, 7) * 2 * Math.PI;
       const [lx, ly] = [Math.cos(t) * r, Math.sin(t) * r];
       e = eye.map((q, i) => q + x[i] * lx + y[i] * ly);
@@ -391,6 +413,43 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     quad();
   };
 
+  /* ── from one look to the next ── */
+  /** The last picture in the look it had, going as the new one comes. Its
+   *  time starts with the new look's first picture. */
+  let leaving: { t: WebGLTexture; from: number } | null = null;
+  const dropLast = () => {
+    if (leaving) gl.deleteTexture(leaving.t);
+    leaving = null;
+  };
+  /** Keeps what's on screen, just drawn, before the look changes. */
+  const keepLast = () => {
+    dropLast();
+    // The screen has no alpha, so neither has its copy.
+    const t = tex(W, H, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+    leaving = { t, from: 0 };
+  };
+  /** Over the picture just drawn: what's left of the last look. */
+  const overLast = () => {
+    const t = performance.now();
+    leaving!.from ||= t;
+    const k = clamp((t - leaving!.from) / SWAP_MS, 0, 1);
+    if (k >= 1) return dropLast();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, 1 - k * k * (3 - 2 * k));
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    gl.useProgram(copy.p);
+    bind(copy, "uT", 0, leaving!.t);
+    quad();
+    gl.disable(gl.BLEND);
+  };
+
   /* ── the lit yard, once its programs are ready ── */
   type Part = "ground" | "fine" | "pools" | "walls" | "roofs";
   const PARTS: Part[] = ["ground", "pools", "walls", "roofs", "fine"];
@@ -419,12 +478,15 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.REPEAT);
     }
-    for (const pr of Object.values(P)) {
-      gl.useProgram(pr.p);
-      if (pr.u.uNz) gl.uniform1i(pr.u.uNz, 7);
-      if (pr.u.uSun) gl.uniform3fv(pr.u.uSun, SUN);
-      if (pr.u.uSunC) gl.uniform3fv(pr.u.uSunC, SUN_C);
-    }
+    const same = (list: Record<string, Prog>) => {
+      for (const pr of Object.values(list)) {
+        gl.useProgram(pr.p);
+        if (pr.u.uNz) gl.uniform1i(pr.u.uNz, 7);
+        if (pr.u.uSun) gl.uniform3fv(pr.u.uSun, SUN);
+        if (pr.u.uSunC) gl.uniform3fv(pr.u.uSunC, SUN_C);
+      }
+    };
+    same(P);
 
     /* paving photos */
     const photos = gl.createTexture()!;
@@ -575,8 +637,24 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     };
     const drawParts = (list: Part[]) => {
       gl.bindVertexArray(vao);
-      for (const k of list) if (place[k].ni) gl.drawElements(gl.TRIANGLES, place[k].ni, gl.UNSIGNED_INT, place[k].i0 * 4);
+      for (const k of list) {
+        // Pencil has no gravel, the ground's strokes are the ground; and it
+        // rules the plan's lines itself.
+        const [a, b] = k === "fine" && penned() ? yard!.grass : [0, place[k].ni];
+        if (b > a) gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, (place[k].i0 + a) * 4);
+      }
     };
+
+    /* the lines a drawing's ruled with */
+    const ruled = { vao: gl.createVertexArray()!, b: gl.createBuffer()!, n: 0 };
+    gl.bindVertexArray(ruled.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ruled.b);
+    for (const [i, per, at] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]] as const) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, per, gl.FLOAT, false, PENCIL.LINE_SIZE * 4, at);
+      gl.vertexAttribDivisor(i, 1);
+    }
+    gl.bindVertexArray(null);
     /** How far on the yard is with building itself, in seconds. */
     let clock = STILL;
     /** The light's worked out for the yard as it will stand. */
@@ -865,8 +943,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     const uMid = () => [mid[0] * FT, mid[1] * FT];
     /** How far down the water still is. */
     const drop = () => (clock === STILL ? 0 : deepest * (1 - filled(clock)));
-    const scene = (vp: M4, eye: V3, clip: number, taps: number) => {
-      const u = P.main.u;
+    const scene = (vp: M4, eye: V3, clip: number, taps: number, px = 1) => {
+      const main = penned()?.main ?? P.main;
+      const u = main.u;
       const whole = clip < -50;
       if (whole) {
         // Depth first, so each pixel is only coloured once.
@@ -876,18 +955,19 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         gl.depthFunc(gl.EQUAL);
         gl.depthMask(false);
       }
-      gl.useProgram(P.main.p);
+      gl.useProgram(main.p);
       gl.uniformMatrix4fv(u.uVP, false, vp);
+      if (u.uPx) gl.uniform1f(u.uPx, px);
       gl.uniform3fv(u.uEye, eye);
       gl.uniform2fv(u.uMid, uMid());
       gl.uniform1f(u.uClip, clip);
-      bind(P.main, "uE", 0, tE);
+      bind(main, "uE", 0, tE);
       gl.uniform1f(u.uEk, K ? 1 / K : 0);
       gl.uniform1f(u.uT, clock);
       gl.uniform1f(u.uSeal, clock === STILL ? 1 : settled(clock));
       gl.uniform1f(u.uDrop, drop());
-      shadowOf(P.main, taps, 1);
-      mask(P.main, 5);
+      shadowOf(main, taps, 1);
+      mask(main, 5);
       gl.activeTexture(gl.TEXTURE8);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos);
       gl.uniform1i(u.uPhoto, 8);
@@ -913,10 +993,48 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       const [X, Y] = [f(x0 - 0.07, w), f(y0 - 0.07, h)];
       return [X, Y, f(x1 + 0.07, w) - X, f(y1 + 0.07, h) - Y];
     };
+    /** The pencil's water, and its ruled lines, over the yard. */
+    const overYard = (pen: Pens, c: ReturnType<typeof camera>, T: Target, px: number) => {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      const flow = clock === STILL ? 1 : running(clock);
+      gl.useProgram(pen.water.p);
+      const u = pen.water.u;
+      gl.uniformMatrix4fv(u.uVP, false, c.vp);
+      gl.uniform2fv(u.uMid, uMid());
+      gl.uniform1f(u.uPx, px);
+      shadowOf(pen.water, 8, 1);
+      mask(pen.water, 5);
+      wet.forEach((w, i) => {
+        if (!w.ni || (i ? flow <= 0 : clock !== STILL && filled(clock) <= 0)) return;
+        gl.uniform1f(u.uDrop, i ? 0 : drop());
+        gl.uniform1f(u.uFlow, i ? flow : -1);
+        gl.bindVertexArray(w.vao);
+        gl.drawElements(gl.TRIANGLES, w.ni, gl.UNSIGNED_INT, 0);
+      });
+      if (ruled.n) {
+        const l = pen.line.u;
+        gl.useProgram(pen.line.p);
+        gl.uniformMatrix4fv(l.uVP, false, c.vp);
+        gl.uniform3fv(l.uEye, c.e);
+        gl.uniform2fv(l.uMid, uMid());
+        gl.uniform2f(l.uRes, T.w, T.h);
+        gl.uniform1f(l.uT, clock);
+        gl.uniform1f(l.uPx, px);
+        gl.bindVertexArray(ruled.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ruled.n);
+      }
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    };
     const paint = (T: Target, k: number) => {
-      const c = camera(k, T.w, T.h);
+      const pen = penned();
+      const c = camera(k, T.w, T.h, !!pen);
+      const px = T.w / now!.view.W;
       const taps = T.quick ? EASE[ease].taps : lite ? 8 : 12;
-      const area = wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
+      const area = !pen && wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
       const pool = area[2] > 1 && area[3] > 1;
       const mirror = pool && !lite;
       gl.disable(gl.BLEND);
@@ -938,7 +1056,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
       gl.viewport(0, 0, T.w, T.h);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-      scene(c.vp, c.e, -99, taps);
+      scene(c.vp, c.e, -99, taps, px);
+      if (pen) overYard(pen, c, T, px);
       if (pool) {
         blit(T.main, T.fTwo, T.w, T.h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
@@ -983,19 +1102,39 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const { view, yard: marks, bodyA } = now!;
       const s = T.w / view.W;
-      const light = {
+      const light: NonNullable<Run["light"]> = {
         toYard: inverse(c.vp), sun: svp, walls: tW, w: T.w, h: T.h, frame: k % 64,
         soft: 0.098 / (2 * RAD), margin: Math.max(0.08, ((2 * RAD) / WH) * 2) / DEP, lit: LIT, dim: DIM,
+        pencil: pen ? { px, per: 1 / (c.foc[1] * T.h), mid: uMid(), noise: nz } : undefined,
       };
-      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, marks, []);
+      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, pen ? { ...marks, boundary: [] } : marks, []);
       host.run({ job: 1, m: inFeet(mul4(c.vp, turnedFeet(PLANT_Y))), view: turnView(view), dpr: s, part: "plants", bodyA, light, hurried: T.quick ? EASE[ease].lines : 0 }, NO_YARD, turned);
       if (T.quick) blit(T.plants, T.fPl, T.w, T.h);
       gl.disable(gl.DEPTH_TEST);
+    };
+    /** The sheet, with the yard drawn on it. */
+    const showPencil = (pen: Pens, T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
+      const { view } = now!;
+      const u = pen.out.u;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, W, H);
+      gl.useProgram(pen.out.p);
+      bind(pen.out, "uT", 0, t);
+      bind(pen.out, "uP", 2, p);
+      bind(pen.out, "uPlain", 3, amount < 1 ? (plain?.t ?? t) : t);
+      gl.uniform1f(u.uK, k);
+      gl.uniform1f(u.uMix, amount);
+      gl.uniform1f(u.uPx, W / view.W);
+      gl.uniform2f(u.uRes, W, H);
+      gl.uniform3f(u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
+      quad();
     };
     /** Onto the screen: `t` and `p` hold `k` pictures added together. */
     const show = (T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
+      const pen = penned();
+      if (pen) return showPencil(pen, T, t, p, k, amount);
       gl.viewport(0, 0, T.bw, T.bh);
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb1);
       gl.useProgram(P.down.p);
@@ -1049,6 +1188,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
 
     return {
       get yard() { return yard; },
+      /** The pencil's programs, once they're ready. */
+      same,
+      setLines(d: Float32Array) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, ruled.b);
+        gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+        ruled.n = d.length / PENCIL.LINE_SIZE;
+      },
       baked: () => K >= skies(),
       bakeStep,
       cast,
@@ -1093,6 +1239,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         dropBuffers();
         for (const t of [nz, photos, tM, tS, tL, tW, tA, r0, r1, r2, rz]) gl.deleteTexture(t);
         for (const f of [fS, fL, fW, fA, fR]) gl.deleteFramebuffer(f);
+        gl.deleteVertexArray(ruled.vao);
+        gl.deleteBuffer(ruled.b);
         for (const w of wet) {
           gl.deleteVertexArray(w.vao);
           for (const b of [...w.b, w.ibo]) gl.deleteBuffer(b);
@@ -1127,6 +1275,38 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     }
     return true;
   };
+  /** The pencil's programs: started when they're first wanted, and put to
+   *  use when they're all there. True while they're still on their way. */
+  const sharpening = (): boolean => {
+    if (look !== "pencil" || pens || pensFailed || !stage) return false;
+    pensStarted ??= begin(PENS);
+    if (parallel && pensStarted.some(([, p]) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return true;
+    try {
+      const all = Object.fromEntries(pensStarted.map(([k, p]) => [k, ready(p)])) as Pens;
+      stage.same(all);
+      holdLook();
+      pens = all;
+    } catch (e) {
+      console.warn("Pencil view:", e);
+      pensFailed = true;
+    }
+    anew();
+    return false;
+  };
+  /** Before the look changes: the picture as it is, to fade from. */
+  const holdLook = () => {
+    if (!stage?.yard || dirty || !now || !W || !H || amount() < 1 || !stage.baked() || risen !== STILL) return;
+    if (n >= HOLD) stage.showFull(1);
+    else stage.quickly(1);
+    keepLast();
+  };
+  /** The look changed under the same yard. */
+  const anew = () => {
+    castKey = "";
+    n = 0;
+    stale = true;
+  };
+  let linesDue = true;
   /** One thing that's due: the yard, or the house, or the shadows. True
    *  when it did something. */
   const build = (): boolean => {
@@ -1151,6 +1331,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       dirty = false;
       if (walls !== wallKey || roofs !== roofKey || shadowsDue) {
         st.setHouses(buildHouses(list, lite, { walls: walls !== wallKey, roofs: roofs !== roofKey }));
+        linesDue = true;
         [wallKey, roofKey] = [walls, roofs];
         shadowsDue = false;
         castKey = bodyKey;
@@ -1178,12 +1359,18 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       build();
       return;
     }
+    const waiting = sharpening();
+    if (linesDue && source && penned()) {
+      linesDue = false;
+      stage.setLines(PENCIL.ruledLines(stage.yard!, buildingsOf(source, mid, looks)));
+      n = 0;
+    }
     if (castKey !== bodyKey) {
       castKey = bodyKey;
       stage.cast(turned);
     }
     if (!stage.baked()) stage.bakeStep();
-    if (fade === 0 && stage.baked()) {
+    if (fade === 0 && stage.baked() && !waiting) {
       fadeFrom = performance.now();
       // Seen from straight above there's nothing to fade from yet.
       fade = now && now.bodyA <= 0 ? 1 : 1e-4;
@@ -1197,6 +1384,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
     else if (plain) dropPlain();
     if (a > 0) stage!.quickly(a);
     else showPlain();
+    if (leaving) overLast();
     stale = false;
     return ok && !lost;
   };
@@ -1231,6 +1419,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
   const HOLD = 5;
   let risen = STILL;
   return {
+    look(l) {
+      if (l === look) return;
+      const ready = l === "light" || !!pens;
+      if (ready && penned() !== (l === "light" ? null : pens)) holdLook();
+      look = l;
+      if (ready) anew();
+    },
     rise(t) {
       risen = t < RISEN ? t : STILL;
     },
@@ -1245,6 +1440,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       if (a !== W || b !== H) {
         [W, H] = [a, b];
         stage?.dropTargets();
+        dropLast();
         viewKey = "";
       }
     },
@@ -1268,6 +1464,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       moving = changed.view;
       const due = dirty;
       work();
+      if (changed.view || changed.body) dropLast();
       if (changed.view) {
         n = 0;
         keepPace();
@@ -1298,6 +1495,12 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       if (off || failed) return false;
       const resting = stage && !dirty && !stale && amount() >= 1 && stage.baked() && n >= stage.layers();
       const t = performance.now();
+      if (resting && look === "pencil" && !pens && !pensFailed) {
+        // At rest, with another look on its way: this picture's kept as it
+        // is until then.
+        sharpening();
+        return true;
+      }
       if (resting) {
         // With nothing to draw, the gap between frames is the browser's own
         // limit: thirty a second when a laptop's battery is low.
@@ -1312,7 +1515,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
         return false;
       }
       last = 0;
-      if (!stage || dirty || !stage.baked() || fade < 1) {
+      if (!stage || dirty || !stage.baked() || fade < 1 || castKey !== bodyKey || (look === "pencil" && !pens && !pensFailed)) {
         const before = amount();
         const had = !!stage && stage.baked();
         work();
@@ -1324,6 +1527,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       }
       if (now.bodyA <= 0 || amount() <= 0) return false;
       if (amount() < 1) return false; // held part way: it's as good as it gets
+      if (leaving) {
+        picture();
+        n = 0;
+        return true;
+      }
       stale = false;
       stage.layerOn();
       if (n >= HOLD) stage.showFull(1);
@@ -1342,8 +1550,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean): LightLayer | n
       disposed = true;
       cv.removeEventListener("webglcontextlost", onLost);
       dropPlain();
+      dropLast();
       if (stage) stage.dispose();
       else for (const [, p] of started) gl.deleteProgram(p);
+      for (const [, p] of pensStarted ?? []) gl.deleteProgram(p);
       host.layer.dispose();
       gl.deleteProgram(copy.p);
       gl.deleteVertexArray(none);

@@ -164,6 +164,50 @@ export const FIXTURE_MASSED: SitePlan = {
   },
 };
 
+/** A desert yard: a low house, a long pool, and cactus. */
+export const FIXTURE_DESERT: SitePlan = {
+  ...finishPlan({
+    ...FIXTURE_PLAN,
+    boundary: [[-18, -17], [17, -17], [17, 17], [-18, 17]],
+    features: [
+      { id: id(1), type: "House", shape: "area", points: [[-12, -12], [10, -12], [10, -4.5], [-1, -4.5], [-1, 1], [-12, 1]] },
+      { id: id(5), type: "Pool", shape: "area", points: [[-9, 5.6], [5, 5.6], [5, 9.8], [-9, 9.8]] },
+    ],
+  }),
+  underlay: { ...FIXTURE_DESIGNED.underlay, designOpacity: 0 },
+  plants: ([
+    ["honey mesquite", '48" Box', -15, -6], ["blue palo verde", '36" Box', 13.4, -3.4], ["texas ebony", '48" Box', 4, -15], ["texas ebony", '36" Box', -7.6, -15.4],
+    ["ocotillo", "Large", 11.6, 6.2], ["ocotillo", "Medium", -14.6, 6.6], ["beaked yucca", '36" Box', 8.4, 1.8], ["beaked yucca", '24" Box', 10.2, 0.2],
+    ["organ pipe cactus", '36" Box', 14.2, 2.6], ["mexican fence post", "15g", -14.2, 2.2], ["mexican fence post", "15g", -15.4, 3.6], ["totem pole cactus", "15g", -13.6, 3.9],
+    ["agave americana", "15g", 8.6, 8.4], ["agave americana", "15g", 10.4, 10.2], ["agave americana", "15g", 7.4, 11.4], ["agave americana", "5g", 12.2, 8.8],
+    ["desert spoon", "15g", -12.4, 9.2], ["desert spoon", "15g", -11.4, 11.6], ["desert spoon", "15g", -13.8, 11.2],
+    ["golden barrel cactus", "15g", -8.6, 11.9], ["golden barrel cactus", "15g", -7.2, 12.5], ["golden barrel cactus", "15g", -5.9, 11.8], ["golden barrel cactus", "15g", -4.4, 12.5], ["golden barrel cactus", "15g", -3, 11.9],
+    ["golden barrel cactus", "5g", -8, 13.5], ["golden barrel cactus", "5g", -5.2, 13.7],
+    ["red yucca", "5g", -1, 12.2], ["red yucca", "5g", 0.4, 13.2], ["red yucca", "5g", 1.8, 12.1], ["red yucca", "5g", 3.2, 13.1], ["red yucca", "5g", 4.6, 12.2],
+    ["purple lantana", "5g", 5.8, 13.8], ["purple lantana", "5g", 7.4, 13.4], ["purple lantana", "5g", 8.9, 13.9], ["purple lantana", "5g", 6.7, 15.1], ["purple lantana", "5g", 8.4, 15.2],
+    ["yellow lantana", "5g", -11, 14.2], ["yellow lantana", "5g", -9.6, 14.9], ["yellow lantana", "5g", -12.5, 14.6],
+    ["santa rita prickly pear", "15g", 13.6, 12.6], ["santa rita prickly pear", "5g", 12, 13.8], ["blue glow agave", "5g", 1.2, 1.7], ["blue glow agave", "5g", 2.4, 1.9], ["blue glow agave", "5g", 3.6, 1.7], ["blue glow agave", "5g", 4.8, 1.9],
+    ["az boulder 1", "Large", 10.8, 12], ["az boulder 1", "Medium", 11.9, 11.3], ["az boulder 1", "Large", -14.8, 9.2], ["az boulder 1", "Medium", -2.2, 14], ["texas sage", "15g", 15.2, -9], ["texas sage", "15g", 15, -11.6], ["texas sage", "15g", -15.4, -12],
+  ] as [string, string, number, number][]).map(([key, size, x, z], i) => ({ ...plant(5 + (i % 90), key, size, x, z), id: `00000000-0000-4000-8000-0000000004${i.toString(16).padStart(2, "0")}` })),
+  surfaces: [
+    { id: pid(51), style: "Travertine", shape: "area", points: [[-12, 1], [-1, 1], [-1, -4.5], [7, -4.5], [7, 11], [-10.6, 11], [-10.6, 3.4], [-12, 3.4]] },
+  ],
+  houseLooks: {
+    [id(1)]: {
+      roof: "flat",
+      tile: "#b8a282",
+      wall: "#ebe9de",
+      openings: [
+        { kind: "slider", wall: 2, at: 2.4 }, { kind: "slider", wall: 2, at: 5.4 }, { kind: "tall", wall: 2, at: 8.6 },
+        { kind: "slider", wall: 3, at: 2.8 },
+        { kind: "slider", wall: 4, at: 2.6 }, { kind: "slider", wall: 4, at: 5.6 }, { kind: "wide", wall: 4, at: 9 },
+        { kind: "wide", wall: 1, at: 1.8 }, { kind: "tall", wall: 1, at: 3.9 },
+        { kind: "slider", wall: 0, at: 2 }, { kind: "slider", wall: 0, at: 5 }, { kind: "wide", wall: 0, at: 8.4 },
+      ],
+    },
+  },
+};
+
 /**
  * The same yard after a corner walk: the plan's shapes and design as the
  * headset would hold them, in a yard frame turned and moved from the plan's.

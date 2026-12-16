@@ -53,6 +53,8 @@ import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./ad
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
 import { deskPoolPrice } from "@/lib/site-plan/design";
+import { useLook } from "./look";
+import { LookPicker } from "./look-picker";
 import { stoneFor } from "@/lib/pool/stone";
 import { stoneOf } from "@/lib/pool/design";
 import { usePoolEditor } from "./pool-editor";
@@ -338,6 +340,10 @@ export function SitePlanBuilder({
   // the sheet showed and tilts down; back in 2D, it tilts up and fades,
   // and the sheet is under it on the same spot.
   const cam3d = useRef<CameraHandle>(null);
+  const [look, setLook] = useLook();
+  // The browser can draw the lit view, so the themes: told once 3D is up.
+  const [themed, setThemed] = useState(false);
+  const pencilled = view === "3d" && themed && look === "pencil";
   const [openFrom, setOpenFrom] = useState<CameraSpot | null>(null);
   const [opened3d, setOpened3d] = useState(0);
   const [leaving3d, setLeaving3d] = useState(false);
@@ -1277,7 +1283,7 @@ export function SitePlanBuilder({
         {/* 2D or 3D, on the Design tab: one spot, centred on the window left
             of the list. */}
         {layer === "design" && !framing && frame != null && (!pe.open || previewID || view==="3d") && (
-          <div className={`absolute top-3 z-20 -translate-x-1/2 ${pe.open && panelHidden ? "left-1/2":"left-[calc((100%-18rem)/2)]"}`}>
+          <div className={`absolute top-3 z-20 flex -translate-x-1/2 items-center gap-2 ${pe.open && panelHidden ? "left-1/2":"left-[calc((100%-18rem)/2)]"}`}>
             <div role="tablist" aria-label="View" className="flex rounded-full border border-rule-strong bg-card/95 p-1 shadow-md">
               {(["plan", "3d"] as const).map((v) => (
                 <button
@@ -1307,6 +1313,13 @@ export function SitePlanBuilder({
                 </button>
               ))}
             </div>
+            {/* Beside it, so 2D and 3D stay where they were. Not where the
+                browser can't draw the lit view: it has no themes. */}
+            {view === "3d" && !leaving3d && themed && (
+              <div className="absolute left-full top-1/2 ml-2 -translate-y-1/2">
+                <LookPicker look={look} onLook={setLook} />
+              </div>
+            )}
           </div>
         )}
 
@@ -1540,6 +1553,8 @@ export function SitePlanBuilder({
                 showPrices={false}
                 embed
                 interactive
+                look={look}
+                onLit={setThemed}
                 editing={layer === "design" && !pe.open}
                 selectedId={chosen.length === 1 ? chosen[0].id : null}
                 selectedIds={chosen.length > 1 ? chosen.map((p) => p.id) : undefined}
@@ -1562,7 +1577,7 @@ export function SitePlanBuilder({
                 {actions}
               </div>
               <p
-                className={`pointer-events-none absolute bottom-[116px] left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d ? "hidden" : ""}`}
+                className={`pointer-events-none absolute ${pencilled ? "bottom-[138px]" : "bottom-[116px]"} left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d ? "hidden" : ""}`}
               >
                 {planting
                   ? `Click the ground to plant ${planting.plant.name} — again for each one. Esc when you're done.`
@@ -1612,6 +1627,7 @@ export function SitePlanBuilder({
                     : undefined
                 }
                 poolsNote={null}
+                pencil={pencilled}
               />
             </>
           )}

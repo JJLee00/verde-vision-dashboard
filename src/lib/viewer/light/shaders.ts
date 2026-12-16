@@ -2,9 +2,10 @@
 // and one bounce off whatever the sun hits. `M` in mesh.ts numbers the
 // materials.
 
+import { PENCIL_PLANT } from "./pencil-plant";
 import { RISE_GLSL } from "./rise";
 
-const HEAD = `#version 300 es
+export const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DArray;
 uniform sampler3D uNz;
 uniform vec3 uSun, uSunC;
@@ -20,7 +21,7 @@ vec3 sky(vec3 d){
 `;
 
 /** Where pools are dug (red) and hot tubs stand (green), from above. */
-const MASK = `uniform sampler2D uMask; uniform vec4 uBox;
+export const MASK = `uniform sampler2D uMask; uniform vec4 uBox;
 vec2 dug(vec2 p){ vec2 q=(p-uBox.xy)*uBox.zw; return q.x<0.||q.y<0.||q.x>1.||q.y>1.?vec2(0.):textureLod(uMask,q,0.).rg; }
 `;
 
@@ -78,7 +79,7 @@ void main(){
 /** How much of the sun reaches a spot. Its shadow is softer the further
  *  it is from what casts it. `uShK`: the map's units a metre, and its depth
  *  in metres; `uShB`: the margin and the least softness, in metres. */
-const SHADOW = `uniform sampler2D uSh; uniform mat4 uSVP; uniform vec2 uShK,uShB; uniform int uTaps; uniform float uFrame;
+export const SHADOW = `uniform sampler2D uSh; uniform mat4 uSVP; uniform vec2 uShK,uShB; uniform int uTaps; uniform float uFrame;
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 float sunAt(vec3 p,float soft){
   vec4 q=uSVP*vec4(p,1.); vec3 c=q.xyz*.5+.5; if(c.x<0.||c.y<0.||c.x>1.||c.y>1.) return 1.;
@@ -283,6 +284,7 @@ void main(){
 export const PLANT_LIGHT = `
 uniform highp mat4 uToYard; uniform highp mat4 uSunM; uniform highp vec4 uPic; uniform highp vec2 uWallK;
 uniform highp vec3 uLit; uniform highp vec3 uDim; uniform highp sampler2D uWalls; uniform highp float uJob;
+${PENCIL_PLANT}
 void main(){
   plant();
   if(uJob>1.5){ highp vec3 k=fract(vec3(gl_FragCoord.xyx)*.1031); k+=dot(k,k.yzx+33.33); if(o.a<mix(.10,.85,fract((k.x+k.y)*k.z))) discard; return; }
@@ -295,5 +297,6 @@ void main(){
     for(int i=0;i<6;i++){ highp float f=sqrt((float(i)+.5)/6.),t=float(i)*2.39996+a; v+=textureLod(uWalls,c.xy+vec2(cos(t),sin(t))*f*uWallK.x,0.).r<c.z-uWallK.y?0.:1.; }
     v/=6.;
   }
-  o.rgb*=mix(uDim,uLit,v);
+  if(uPen>0.) o.rgb=pencilled(o.rgb/o.a,q.xyz/q.w+uPenO,uPenM/abs(q.w),v)*o.a;
+  else o.rgb*=mix(uDim,uLit,v);
 }`;

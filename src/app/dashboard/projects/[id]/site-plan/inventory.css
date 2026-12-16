@@ -22,3 +22,29 @@
 @media(max-width:1240px){.vv-tools{zoom:.86}}
 @media(max-width:1050px){.vv-tools{zoom:.73}}
 
+
+/* ── In coloured pencil (pencil-bar.tsx) ── */
+.vv-tools.vv-pencil {
+  position:relative; gap:7px; padding:8px 10px; margin-bottom:9px; border:0; border-radius:0;
+  background:none; box-shadow:none; backdrop-filter:none;
+  animation:vv-drawn .32s ease-out;
+}
+@keyframes vv-drawn{from{opacity:0;transform:translateY(5px)}}
+.vv-strip{position:absolute; z-index:-1; max-width:none; filter:drop-shadow(0 1px 2px #4b302638)}
+.vv-niche{display:block; max-width:none; grid-area:1/1; pointer-events:none}
+.vv-pencil>button{height:82px; color:#4b3026; border-color:transparent; background-color:transparent}
+.vv-pencil>button svg{-webkit-mask-image:var(--tooth);mask-image:var(--tooth)}
+.vv-pencil>button:hover:not(:disabled){color:#2f1c14; background-color:transparent}
+.vv-pencil>button:focus-visible{outline-color:#c0603c}
+.vv-pencil>button.vv-on{background:var(--shading) center/64px 84px; border-radius:9px; color:#4b3026}
+.vv-tools.vv-pencil>button.vv-slot,
+.vv-tools.vv-pencil>button.vv-slot[aria-pressed=true]{width:66px; height:82px; border:0; background:none; box-shadow:none; overflow:visible}
+.vv-tools.vv-pencil>button.vv-slot:disabled{opacity:.5}
+.vv-pencil .vv-index{top:-1px; left:1px; font:600 10px var(--font-sans,inherit); color:#4b3026cc}
+.vv-pencil [data-divider]{background:none}
+@media (prefers-reduced-motion:reduce){.vv-tools.vv-pencil{animation:none}}
+
+/* ── The 3D view's themes (look-picker.tsx) ── */
+.vv-looks{animation:vv-looks .16s ease-out; transform-origin:50% 0}
+@keyframes vv-looks{from{opacity:0;transform:translateY(-5px) scale(.985)}}
+@media (prefers-reduced-motion:reduce){.vv-looks{animation:none}}

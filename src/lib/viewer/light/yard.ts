@@ -54,6 +54,10 @@ export type LitYard = {
   rooms: XZ[][];
   /** Which paving photos are used. */
   photos: Set<number>;
+  /** The plan's own outlines, for a look that rules them. */
+  drawn: [XZ[], "lot" | "pool" | "coping" | "paved"][];
+  /** Where the grass is in `fine`, between the gravel and the plan's lines. */
+  grass: [from: number, to: number];
   /** Whether a spot (scene feet) is on the ground that was laid. */
   covers(x: number, z: number): boolean;
 };
@@ -117,9 +121,11 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   const holes: XZ[][] = [];
   const rooms: XZ[][] = [];
   const photos = new Set<number>();
+  const drawn: LitYard["drawn"] = s.boundary.length > 2 ? [[tidy(local(s.boundary)), "lot"]] : [];
 
   /* ── pools first: where they're dug, nothing else is laid ── */
   for (const p of s.pools) {
+    drawn.push([local(p.stone), "coping"]);
     if (p.basin) {
       const b = p.basin;
       const solid = p.dry ?? b;
@@ -144,6 +150,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     const ring = tidy(local(f.pts));
     if (ring.length < 3 || s.pools.some((p) => contains(ring, ...local([p.middle])[0]))) continue;
     holes.push(ring);
+    drawn.push([offset(ring, 0.28), "coping"]);
     addPlainPool(pools, water, ring, offset(ring, 0.28), []);
   }
 
@@ -174,6 +181,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
       const ring = tidy(pts);
       if (ring.length < 3) continue;
       holes.push(ring);
+      drawn.push([offset(ring, 0.28), "coping"]);
       addPlainPool(pools, water, ring, offset(ring, 0.28), []);
       continue;
     }
@@ -229,6 +237,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     for (const r of rooms) if (contains(r, x, z) || edgeDistance(r, x, z) < 0.12) return null;
     return [swell(x, z), Math.max(0, d - apron) / fade];
   }, lite ? 4200 : 11000);
+  const loose = fine.ni;
 
   /* ── turf ── */
   const lawns = turf.filter((t) => t.ring.length > 2);
@@ -236,14 +245,19 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   const blades = lite ? 14000 : 34000;
   for (const { ring, at } of lawns) addGrass(fine, ring, holes, (blades * areaOf(ring)) / Math.max(lawn, 1), clamp(Math.sqrt(lawn / 40), 1, 2.6), at);
 
+  const grass: LitYard["grass"] = [loose, fine.ni];
+
   // Under the ground, but for when the yard builds itself on them.
   const pen = clamp(size * 0.0035, 0.035, 0.11);
   for (const [r, until] of lines) addLine(fine, r, pen, until);
 
+  for (const r of holes) drawn.push([r, "pool"]);
+  for (const r of laid) drawn.push([r, "paved"]);
+
   const houses = buildingsOf(s, mid, null);
   const reach = Math.max(...[[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => Math.hypot(x, z))) * 0.86;
   const covers = (x: number, z: number) => beyond((x - mid[0]) * FT, (z - mid[1]) * FT) < apron * 0.8;
-  return { mid, reach, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, covers };
+  return { mid, reach, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, drawn, grass, covers };
 }
 
 /* ── Laying ──────────────────────────────────────────────────────── */

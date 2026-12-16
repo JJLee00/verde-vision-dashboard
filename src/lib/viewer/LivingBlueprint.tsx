@@ -57,7 +57,7 @@ import { type BoulderPlant, growBoulder } from "./bodies/boulder";
 import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CREASES, AZR_FLECKS, azrFleckFace, azrFleckSize, azrFleckLight, type AzRock, growAzRock } from "./bodies/azBoulder";
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
 import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
-import { createViewLayer, isLight } from "./light/layer";
+import { createViewLayer, isLight, type ViewLook } from "./light/layer";
 import { FT } from "./light/yard";
 import { cornersOf, houseAt, housesOf, openingAt, type House, type HouseSpot } from "./light/pick";
 import { fitOpening, type OpeningKind } from "@/lib/house/look";
@@ -154,6 +154,10 @@ export type LivingBlueprintProps = {
   /** With embed: the canvas still orbits, pans, zooms and picks under the
    *  pointer, and holds still on its own — the site plan's 3D view. */
   interactive?: boolean;
+  /** How the 3D yard is drawn: in late light, or in coloured pencil. */
+  look?: ViewLook;
+  /** Told whether the yard's drawn lit: only then does it have looks. */
+  onLit?: (lit: boolean) => void;
 
   // ── Editing ──
   // Supplied by the design editor that wraps this component. The viewer
@@ -253,6 +257,8 @@ export function LivingBlueprint({
   documents,
   embed = false,
   interactive = false,
+  look = "light",
+  onLit,
   editing = false,
   selectedId = null,
   selectedIds,
@@ -358,6 +364,13 @@ export function LivingBlueprint({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef(renderer);
+  const lookRef = useRef(look);
+  const onLitRef = useRef(onLit);
+  const litSaidRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    lookRef.current = look;
+    onLitRef.current = onLit;
+  }, [look, onLit]);
   useEffect(() => {
     rendererRef.current = renderer;
   }, [renderer]);
@@ -723,7 +736,7 @@ export function LivingBlueprint({
       if (gs.failed) return null;
       if (!gs.layer) {
         try {
-          gs.layer = createViewLayer(glCv, embed && !interactive);
+          gs.layer = createViewLayer(glCv, embed && !interactive, lookRef.current);
         } catch (e) {
           console.warn("WebGL layer:", e);
           gs.layer = null;
@@ -6195,6 +6208,10 @@ export function LivingBlueprint({
       const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H }, glYard, glPlants, arriving ? 1 : 1 - t);
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
       const lit = glDrew && isLight(gl) && gl.lit;
+      if (lit !== litSaidRef.current) {
+        litSaidRef.current = lit;
+        queueMicrotask(() => onLitRef.current?.(lit));
+      }
       if (lit !== litToldRef.current && designerRef.current?.houses) {
         litToldRef.current = lit;
         queueMicrotask(() => designerRef.current?.houses?.onLit(lit));
@@ -6998,7 +7015,10 @@ export function LivingBlueprint({
         }
         // The light settles for a moment after the view does.
         const layer = glLayerRef.current?.layer;
-        if (W > 0 && H > 0 && isLight(layer)) layer.step();
+        if (W > 0 && H > 0 && isLight(layer)) {
+          layer.look(lookRef.current);
+          layer.step();
+        }
       }
       raf = requestAnimationFrame(frame);
     };
