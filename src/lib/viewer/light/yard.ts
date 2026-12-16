@@ -19,7 +19,7 @@ export { WATER_Y };
 
 /** How high each thing lies. The plants and the dashed lines over the yard
  *  stand at PLANT_Y, so ground is kept under it and paving over. */
-const GROUND_Y = -0.042;
+export const GROUND_Y = -0.042;
 export const PLANT_Y = -0.006;
 const SLAB_Y = -0.022;
 
@@ -58,6 +58,8 @@ export type LitYard = {
   drawn: [XZ[], "lot" | "pool" | "coping" | "paved"][];
   /** Where the grass is in `fine`, between the gravel and the plan's lines. */
   grass: [from: number, to: number];
+  /** How much of `ground` is paving: the open ground's after it. */
+  paved: number;
   /** Whether a spot (scene feet) is on the ground that was laid. */
   covers(x: number, z: number): boolean;
 };
@@ -198,6 +200,8 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     lay(pts, Math.max(4, photoOf(key)), key === "turf" ? [0.74, 0.66, 0.86] : white, !["turf", "dg", "concrete"].includes(key), key === "dg");
   }
 
+  const paved = ground.ni;
+
   /* ── the ground ── */
   const swell = (x: number, z: number) => GROUND_Y + noise(x * 0.5, 3, z * 0.5) * 0.01 + noise(x * 2.1, 9, z * 2.1) * 0.005;
   const step = Math.max(0.11, (x1 - x0) / (lite ? 190 : 280), (z1 - z0) / (lite ? 190 : 280));
@@ -257,7 +261,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   const houses = buildingsOf(s, mid, null);
   const reach = Math.max(...[[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => Math.hypot(x, z))) * 0.86;
   const covers = (x: number, z: number) => beyond((x - mid[0]) * FT, (z - mid[1]) * FT) < apron * 0.8;
-  return { mid, reach, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, drawn, grass, covers };
+  return { mid, reach, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, drawn, grass, paved, covers };
 }
 
 /* ── Laying ──────────────────────────────────────────────────────── */

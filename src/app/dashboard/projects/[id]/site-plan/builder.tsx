@@ -1,5 +1,6 @@
 "use client";
 
+import "./looks.css";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import dynamic from "next/dynamic";
@@ -59,6 +60,7 @@ import { stoneFor } from "@/lib/pool/stone";
 import { stoneOf } from "@/lib/pool/design";
 import { usePoolEditor } from "./pool-editor";
 import { PoolActions, poolShapeName } from "./pool-panel";
+import { usePencilMarks } from "./pencil-bar";
 import { InventoryBar, keepSlots, savedSlots, seedSlots, SLOT_COUNT, type Slot } from "./inventory-bar";
 import { displayName, PlanPatterns, SurfacePatterns, SurfaceSwatch, TypeSwatch } from "./drawing";
 import { feetInches, squareUp, sqFt, type View } from "./geometry";
@@ -343,7 +345,13 @@ export function SitePlanBuilder({
   const [look, setLook] = useLook();
   // The browser can draw the lit view, so the themes: told once 3D is up.
   const [themed, setThemed] = useState(false);
-  const pencilled = view === "3d" && themed && look === "pencil";
+  // What the bar is drawn in: the plan's is always the plain one.
+  const barLook = view === "3d" && themed ? look : "light";
+  // The rest of the page follows it, on the Design tab.
+  const pageLook = layer === "design" ? barLook : "light";
+  const marks = usePencilMarks(pageLook === "pencil");
+  // How much of the 3D view's foot each bar takes up.
+  const barRoom = { light: 116, pencil: 138, desert: 156 }[barLook];
   const [openFrom, setOpenFrom] = useState<CameraSpot | null>(null);
   const [opened3d, setOpened3d] = useState(0);
   const [leaving3d, setLeaving3d] = useState(false);
@@ -1104,7 +1112,7 @@ export function SitePlanBuilder({
       return;
     }
     const h = el.offsetHeight || 104;
-    const floor = box.clientHeight - 116;
+    const floor = box.clientHeight - barRoom;
     let top = at.y1 + 12;
     if (top + h > floor) top = at.y0 - 12 - h;
     el.style.left = `${Math.min(box.clientWidth - 160, Math.max(160, (at.x0 + at.x1) / 2))}px`;
@@ -1139,7 +1147,11 @@ export function SitePlanBuilder({
     ) : null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-paper text-ink" style={layer === "site" ? BLUEPRINT_INK : undefined}>
+    <div
+      className="vv-page fixed inset-0 z-[60] flex flex-col bg-paper text-ink"
+      data-look={pageLook === "light" ? undefined : pageLook}
+      style={layer === "site" ? BLUEPRINT_INK : marks}
+    >
       {/* ── Top bar, underlined in the tab's colour ── */}
       <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-[color-mix(in_srgb,var(--accent)_9%,var(--card))] px-4 py-2 shadow-[inset_0_-3px_0_var(--accent)]">
         <button
@@ -1577,7 +1589,8 @@ export function SitePlanBuilder({
                 {actions}
               </div>
               <p
-                className={`pointer-events-none absolute ${pencilled ? "bottom-[138px]" : "bottom-[116px]"} left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d ? "hidden" : ""}`}
+                style={{ bottom: barRoom }}
+                className={`pointer-events-none absolute left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d ? "hidden" : ""}`}
               >
                 {planting
                   ? `Click the ground to plant ${planting.plant.name} — again for each one. Esc when you're done.`
@@ -1627,7 +1640,7 @@ export function SitePlanBuilder({
                     : undefined
                 }
                 poolsNote={null}
-                pencil={pencilled}
+                look={barLook}
               />
             </>
           )}

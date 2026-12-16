@@ -1,7 +1,8 @@
 // The 3D view in late light: low sun with soft shadows, light from the
 // whole sky, one bounce off whatever the sun hits, and a lens that settles
 // when you stop. It stands in for gl/layer.ts, and draws with it: that
-// layer's own plants, untouched, in this yard.
+// layer's own plants, untouched, in this yard. Other looks (`STYLES`) put
+// their own colours on the same yard, sun and shadows.
 //
 // The yard holds still, so its sky and bounce are worked out once, a little
 // each frame, and kept at every corner of every shape. While the view moves
@@ -14,14 +15,49 @@ import type { HouseLooks } from "@/lib/house/look";
 import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } from "../gl/layer";
 import { createHost, type Run } from "./host";
 import { clamp, cross, dot, norm, rng, type Mesh, type V3 } from "./mesh";
+import * as DESERT from "./desert";
 import * as PENCIL from "./pencil";
 import { filled, RISEN, running, settled, STILL } from "./rise";
 import * as GLSL from "./shaders";
 import type { XZ } from "./shape";
 import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
 
-/** How the yard's drawn: in late light, or in coloured pencil (pencil.ts). */
-export type ViewLook = "light" | "pencil";
+/** How the yard's drawn: in late light, in coloured pencil (pencil.ts), or
+ *  in flat paint on a cut block (desert.ts). */
+export type ViewLook = "light" | "pencil" | "desert";
+type Styled = Exclude<ViewLook, "light">;
+
+/** What a look other than late light brings: its own shaders for the same
+ *  yard, sun and shadows. */
+type Style = {
+  shaders: Record<"main" | "water" | "out", readonly [vs: string, fs: string]> & { line?: readonly [vs: string, fs: string] };
+  /** Which way a plant's colours end up (`PLANT_LIGHT`). */
+  ending: number;
+  /** Whether it stands on the block cut for it, under plain roofs, and not
+   *  on the gravel and tiles. */
+  block: boolean;
+};
+const STYLES: Record<Styled, Style> = {
+  pencil: {
+    shaders: {
+      main: [GLSL.MAIN_VS, PENCIL.pencilFS(PHOTOS.length)],
+      water: [GLSL.WATER_VS, PENCIL.PENCIL_WATER_FS],
+      line: [PENCIL.LINE_VS, PENCIL.LINE_FS],
+      out: [GLSL.QUAD, PENCIL.PENCIL_OUT_FS],
+    },
+    ending: 1,
+    block: false,
+  },
+  desert: {
+    shaders: {
+      main: [GLSL.MAIN_VS, DESERT.desertFS()],
+      water: [GLSL.WATER_VS, DESERT.DESERT_WATER_FS],
+      out: [GLSL.QUAD, DESERT.DESERT_OUT_FS],
+    },
+    ending: 2,
+    block: true,
+  },
+};
 
 export type LightLayer = GLLayer & {
   /** Which look it has. Another one is got ready first, then shown. */
@@ -165,7 +201,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   const context = cv.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!context || !context.getExtension("EXT_color_buffer_float")) return null;
   const gl = context;
-  gl.getExtension("OES_texture_float_linear");
+  const smoothFloat = !!gl.getExtension("OES_texture_float_linear");
   const blendFloat = !!gl.getExtension("EXT_float_blend");
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -225,19 +261,20 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   // Started now and left to the browser; asked after each frame.
   const begin = (list: Record<string, readonly [string, string]>) => Object.entries(list).map(([k, [v, f]]) => [k, start(v, f)] as const);
   const started = begin(NEEDED);
-  /** The pencil's own, which only start once it's asked for. */
-  const PENS = {
-    main: [GLSL.MAIN_VS, PENCIL.pencilFS(PHOTOS.length)],
-    water: [GLSL.WATER_VS, PENCIL.PENCIL_WATER_FS],
-    line: [PENCIL.LINE_VS, PENCIL.LINE_FS],
-    out: [GLSL.QUAD, PENCIL.PENCIL_OUT_FS],
-  } as const;
-  type Pens = Record<keyof typeof PENS, Prog>;
-  let pensStarted = look === "pencil" ? begin(PENS) : null;
-  let pens: Pens | null = null;
-  let pensFailed = false;
-  /** Whether what's drawn now is in pencil. */
-  const penned = () => (look === "pencil" ? pens : null);
+  type Progs = Record<"main" | "water" | "out", Prog> & { line?: Prog };
+  /** Another look's own, which only start once it's asked for. */
+  const sets: Partial<Record<Styled, { started: ReturnType<typeof begin>; progs?: Progs; failed?: boolean }>> = {};
+  const want = (l: ViewLook) => (l === "light" ? null : (sets[l] ??= { started: begin(STYLES[l].shaders as Record<string, readonly [string, string]>) }));
+  want(look);
+  /** The look what's drawn now is in. `look` is the one that's wanted. */
+  let shown: ViewLook = "light";
+  const styled = () => {
+    const progs = shown === "light" ? null : sets[shown]?.progs;
+    return progs ? { ...STYLES[shown as Styled], progs } : null;
+  };
+  const isReady = (l: ViewLook) => l === "light" || !!sets[l]?.progs;
+  /** Whether another look is still on its way. */
+  const awaited = () => look !== shown && !(look !== "light" && sets[look]?.failed);
 
   /* ── textures and what's drawn into ── */
   const tex = (w: number, h: number, inner: number, format: number, type: number, linear = false) => {
@@ -635,15 +672,48 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       fE = fbo([tE]);
       for (const k of PARTS) fill(k);
     };
-    const drawParts = (list: Part[]) => {
+    /** `casting` is for the sun's own view, and `closing` for colouring what
+     *  has its depth already. */
+    const drawParts = (list: Part[], { casting = false, closing = false } = {}) => {
+      const own = styled();
+      if (own?.block) {
+        // Its sides run the length of the yard, and over shapes that long a
+        // computer doesn't come to the same depth twice: near enough, then,
+        // and what lies on it is drawn over it after.
+        if (closing) {
+          gl.depthFunc(gl.LEQUAL);
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(-1, -2);
+        }
+        gl.bindVertexArray(block.vao);
+        if (list.includes("ground")) gl.drawElements(gl.TRIANGLES, casting ? block.field : block.roofs, gl.UNSIGNED_INT, 0);
+        if (list.includes("roofs") && block.ni > block.roofs) gl.drawElements(gl.TRIANGLES, block.ni - block.roofs, gl.UNSIGNED_INT, block.roofs * 4);
+        if (closing) {
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.depthFunc(gl.EQUAL);
+        }
+      }
       gl.bindVertexArray(vao);
       for (const k of list) {
-        // Pencil has no gravel, the ground's strokes are the ground; and it
-        // rules the plan's lines itself.
-        const [a, b] = k === "fine" && penned() ? yard!.grass : [0, place[k].ni];
+        let [a, b] = [0, place[k].ni];
+        // Only late light has gravel and the plan's lines.
+        if (own && k === "fine") [a, b] = own.block ? [0, 0] : yard!.grass;
+        if (own?.block && k === "ground") b = yard!.paved;
+        if (own?.block && k === "roofs") b = 0;
         if (b > a) gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, (place[k].i0 + a) * 4);
       }
     };
+
+    /* the block a look cuts for the yard to stand on, and its roofs */
+    const block = { vao: gl.createVertexArray()!, b: SIZES.map(() => gl.createBuffer()!), ibo: gl.createBuffer()!, ni: 0, field: 0, roofs: 0, along: [1, 0] as XZ };
+    gl.bindVertexArray(block.vao);
+    SIZES.forEach(([key, per], i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, block.b[i]);
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, per, key === "c" ? gl.UNSIGNED_BYTE : gl.FLOAT, key === "c", 0, 0);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, block.ibo);
+    gl.bindVertexArray(null);
 
     /* the lines a drawing's ruled with */
     const ruled = { vao: gl.createVertexArray()!, b: gl.createBuffer()!, n: 0 };
@@ -671,7 +741,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.uniformMatrix4fv(P.cut.u.uVP, false, vp);
         gl.uniform1f(P.cut.u.uT, clock);
         mask(P.cut, 5);
-        drawParts(["ground"]);
+        drawParts(["ground"], { casting: vp === svp });
       }
       gl.useProgram(P.depth.p);
       gl.uniformMatrix4fv(P.depth.u.uVP, false, vp);
@@ -768,6 +838,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     let K = 0;
     const skies = () => (lite ? 64 : 192);
 
+    let castAt = -1;
+    /** Whether the block isn't the lot's own shape, so the lot's line is
+     *  wanted on it. */
+    let lotShown = false;
     /** The plants' shadows, then everything's. The sky's light stands:
      *  plants take none of it. */
     const cast = (list: GLPlant[]) => {
@@ -804,7 +878,6 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.viewport(0, 0, SH, SH);
       solid(svp, PARTS);
     };
-    let castAt = -1;
     /** What stands on the yard changed: the light all over again. */
     const relight = (list: GLPlant[]) => {
       castAt = -1;
@@ -910,7 +983,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         return { ...r, main: a.f, plants: b.f, free };
       }
       const z = tex(w, h, gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL, gl.UNSIGNED_INT_24_8);
-      const acc = blendFloat ? tex(w, h, gl.RGBA32F, gl.RGBA, gl.FLOAT) : half(w, h, false);
+      // It may be shown larger than it is, so it's read smoothly.
+      const acc = blendFloat ? tex(w, h, gl.RGBA32F, gl.RGBA, gl.FLOAT, smoothFloat) : half(w, h);
       const accP = half(w, h);
       const [main, plants, fAcc, fAccP] = [fbo([one], z, true), fbo([pl], z, true), fbo([acc]), fbo([accP])];
       texs.push(z, acc, accP);
@@ -944,7 +1018,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     /** How far down the water still is. */
     const drop = () => (clock === STILL ? 0 : deepest * (1 - filled(clock)));
     const scene = (vp: M4, eye: V3, clip: number, taps: number, px = 1) => {
-      const main = penned()?.main ?? P.main;
+      const main = styled()?.progs.main ?? P.main;
       const u = main.u;
       const whole = clip < -50;
       if (whole) {
@@ -958,6 +1032,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.useProgram(main.p);
       gl.uniformMatrix4fv(u.uVP, false, vp);
       if (u.uPx) gl.uniform1f(u.uPx, px);
+      if (u.uAlong) gl.uniform2fv(u.uAlong, block.along);
       gl.uniform3fv(u.uEye, eye);
       gl.uniform2fv(u.uMid, uMid());
       gl.uniform1f(u.uClip, clip);
@@ -973,9 +1048,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1i(u.uPhoto, 8);
       gl.uniform4fv(u.uPh, have);
       gl.uniform1f(u.uGround, 1);
-      drawParts(["ground"]);
+      drawParts(["ground"], { closing: whole });
       gl.uniform1f(u.uGround, 0);
-      drawParts(whole ? ["pools", "walls", "roofs", "fine"] : ["pools", "walls", "roofs"]);
+      drawParts(whole ? ["pools", "walls", "roofs", "fine"] : ["pools", "walls", "roofs"], { closing: whole });
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
     };
@@ -993,8 +1068,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const [X, Y] = [f(x0 - 0.07, w), f(y0 - 0.07, h)];
       return [X, Y, f(x1 + 0.07, w) - X, f(y1 + 0.07, h) - Y];
     };
-    /** The pencil's water, and its ruled lines, over the yard. */
-    const overYard = (pen: Pens, c: ReturnType<typeof camera>, T: Target, px: number) => {
+    /** Another look's water, and its ruled lines, over the yard. */
+    const overYard = (pen: Progs, c: ReturnType<typeof camera>, T: Target, px: number) => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -1003,7 +1078,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const u = pen.water.u;
       gl.uniformMatrix4fv(u.uVP, false, c.vp);
       gl.uniform2fv(u.uMid, uMid());
-      gl.uniform1f(u.uPx, px);
+      if (u.uPx) gl.uniform1f(u.uPx, px);
+      if (u.uAlong) gl.uniform2fv(u.uAlong, block.along);
       shadowOf(pen.water, 8, 1);
       mask(pen.water, 5);
       wet.forEach((w, i) => {
@@ -1013,7 +1089,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.bindVertexArray(w.vao);
         gl.drawElements(gl.TRIANGLES, w.ni, gl.UNSIGNED_INT, 0);
       });
-      if (ruled.n) {
+      if (ruled.n && pen.line) {
         const l = pen.line.u;
         gl.useProgram(pen.line.p);
         gl.uniformMatrix4fv(l.uVP, false, c.vp);
@@ -1030,11 +1106,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.disable(gl.BLEND);
     };
     const paint = (T: Target, k: number) => {
-      const pen = penned();
-      const c = camera(k, T.w, T.h, !!pen);
+      const own = styled();
+      const c = camera(k, T.w, T.h, !!own);
       const px = T.w / now!.view.W;
       const taps = T.quick ? EASE[ease].taps : lite ? 8 : 12;
-      const area = !pen && wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
+      const area = !own && wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
       const pool = area[2] > 1 && area[3] > 1;
       const mirror = pool && !lite;
       gl.disable(gl.BLEND);
@@ -1057,7 +1133,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.viewport(0, 0, T.w, T.h);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       scene(c.vp, c.e, -99, taps, px);
-      if (pen) overYard(pen, c, T, px);
+      if (own) overYard(own.progs, c, T, px);
       if (pool) {
         blit(T.main, T.fTwo, T.w, T.h);
         gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
@@ -1105,15 +1181,15 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const light: NonNullable<Run["light"]> = {
         toYard: inverse(c.vp), sun: svp, walls: tW, w: T.w, h: T.h, frame: k % 64,
         soft: 0.098 / (2 * RAD), margin: Math.max(0.08, ((2 * RAD) / WH) * 2) / DEP, lit: LIT, dim: DIM,
-        pencil: pen ? { px, per: 1 / (c.foc[1] * T.h), mid: uMid(), noise: nz } : undefined,
+        ending: own ? { kind: own.ending, px, per: 1 / (c.foc[1] * T.h), mid: uMid(), noise: nz } : undefined,
       };
-      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, pen ? { ...marks, boundary: [] } : marks, []);
+      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, own && !(own.block && lotShown) ? { ...marks, boundary: [] } : marks, []);
       host.run({ job: 1, m: inFeet(mul4(c.vp, turnedFeet(PLANT_Y))), view: turnView(view), dpr: s, part: "plants", bodyA, light, hurried: T.quick ? EASE[ease].lines : 0 }, NO_YARD, turned);
       if (T.quick) blit(T.plants, T.fPl, T.w, T.h);
       gl.disable(gl.DEPTH_TEST);
     };
-    /** The sheet, with the yard drawn on it. */
-    const showPencil = (pen: Pens, T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
+    /** Another look's own page, with the yard on it. */
+    const showStyled = (pen: Progs, T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
       const { view } = now!;
       const u = pen.out.u;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1124,8 +1200,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       bind(pen.out, "uPlain", 3, amount < 1 ? (plain?.t ?? t) : t);
       gl.uniform1f(u.uK, k);
       gl.uniform1f(u.uMix, amount);
-      gl.uniform1f(u.uPx, W / view.W);
-      gl.uniform2f(u.uRes, W, H);
+      if (u.uPx) gl.uniform1f(u.uPx, W / view.W);
+      if (u.uRes) gl.uniform2f(u.uRes, W, H);
       gl.uniform3f(u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
       quad();
     };
@@ -1133,8 +1209,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     const show = (T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
-      const pen = penned();
-      if (pen) return showPencil(pen, T, t, p, k, amount);
+      const own = styled();
+      if (own) return showStyled(own.progs, T, t, p, k, amount);
       gl.viewport(0, 0, T.bw, T.bh);
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb1);
       gl.useProgram(P.down.p);
@@ -1188,12 +1264,27 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
 
     return {
       get yard() { return yard; },
-      /** The pencil's programs, once they're ready. */
+      /** Gives programs the numbers that never change. */
       same,
       setLines(d: Float32Array) {
         gl.bindBuffer(gl.ARRAY_BUFFER, ruled.b);
         gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
         ruled.n = d.length / PENCIL.LINE_SIZE;
+      },
+      setBlock({ mesh: g, field, roofs, along }: ReturnType<typeof DESERT.buildBlock>, outline: boolean) {
+        gl.bindVertexArray(null);
+        SIZES.forEach(([key, per], i) => {
+          gl.bindBuffer(gl.ARRAY_BUFFER, block.b[i]);
+          gl.bufferData(gl.ARRAY_BUFFER, g[key].subarray(0, g.nv * per), gl.DYNAMIC_DRAW);
+        });
+        gl.bindVertexArray(block.vao);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.i.subarray(0, g.ni), gl.DYNAMIC_DRAW);
+        gl.bindVertexArray(null);
+        [block.ni, block.field, block.roofs, block.along, lotShown, castAt] = [g.ni, field, roofs, along, outline, -1];
+      },
+      /** What's standing there is drawn another way: its shadow too. */
+      recast() {
+        castAt = -1;
       },
       baked: () => K >= skies(),
       bakeStep,
@@ -1241,6 +1332,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         for (const f of [fS, fL, fW, fA, fR]) gl.deleteFramebuffer(f);
         gl.deleteVertexArray(ruled.vao);
         gl.deleteBuffer(ruled.b);
+        gl.deleteVertexArray(block.vao);
+        for (const b of [...block.b, block.ibo]) gl.deleteBuffer(b);
         for (const w of wet) {
           gl.deleteVertexArray(w.vao);
           for (const b of [...w.b, w.ibo]) gl.deleteBuffer(b);
@@ -1275,23 +1368,30 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     }
     return true;
   };
-  /** The pencil's programs: started when they're first wanted, and put to
-   *  use when they're all there. True while they're still on their way. */
-  const sharpening = (): boolean => {
-    if (look !== "pencil" || pens || pensFailed || !stage) return false;
-    pensStarted ??= begin(PENS);
-    if (parallel && pensStarted.some(([, p]) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return true;
-    try {
-      const all = Object.fromEntries(pensStarted.map(([k, p]) => [k, ready(p)])) as Pens;
-      stage.same(all);
-      holdLook();
-      pens = all;
-    } catch (e) {
-      console.warn("Pencil view:", e);
-      pensFailed = true;
+  /** The look that's wanted: its programs are started when it first is, and
+   *  it's put up when they're all there. True while it's still on its way. */
+  const gettingReady = (): boolean => {
+    if (!awaited() || !stage) return false;
+    const set = want(look);
+    if (set && !set.progs) {
+      if (parallel && set.started.some(([, p]) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return true;
+      try {
+        const all = Object.fromEntries(set.started.map(([k, p]) => [k, ready(p)])) as Progs;
+        stage.same(all as Record<string, Prog>);
+        set.progs = all;
+      } catch (e) {
+        console.warn(`${look} view:`, e);
+        set.failed = true;
+        return false;
+      }
     }
-    anew();
+    putUp();
     return false;
+  };
+  const putUp = () => {
+    holdLook();
+    shown = look;
+    anew();
   };
   /** Before the look changes: the picture as it is, to fade from. */
   const holdLook = () => {
@@ -1302,11 +1402,26 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   };
   /** The look changed under the same yard. */
   const anew = () => {
+    cutBlock();
+    stage?.recast();
     castKey = "";
     n = 0;
     stale = true;
   };
   let linesDue = true;
+  let blockKey = "";
+  /** The block under the yard, where this look has one. True when it isn't
+   *  as it was. */
+  const cutBlock = (): boolean => {
+    if (!stage?.yard || !source || !styled()?.block) return false;
+    const list = buildingsOf(source, mid, looks);
+    const under = DESERT.blockUnder(source, mid);
+    const key = JSON.stringify([under.ring, list.map((b) => [b.outline, b.height, b.look.roof, b.look.tile])]);
+    if (key === blockKey) return false;
+    blockKey = key;
+    stage.setBlock(DESERT.buildBlock(under.ring, stage.yard, list), !under.lot);
+    return true;
+  };
   /** One thing that's due: the yard, or the house, or the shadows. True
    *  when it did something. */
   const build = (): boolean => {
@@ -1320,7 +1435,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         const moved = y.mid[0] !== mid[0] || y.mid[1] !== mid[1];
         mid = [y.mid[0], y.mid[1]];
         if (moved && now) turned = turnPlants(now.plants);
-        wallKey = roofKey = "";
+        wallKey = roofKey = blockKey = "";
         st.setYard(y);
         shadowsDue = true;
         return true;
@@ -1329,6 +1444,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const walls = JSON.stringify([lite, list.map((b) => [b.outline, b.height, b.look.roof, b.look.wall, b.look.openings])]);
       const roofs = JSON.stringify([lite, list.map((b) => [b.outline, b.height, b.look.roof, b.look.tile])]);
       dirty = false;
+      const recut = cutBlock();
       if (walls !== wallKey || roofs !== roofKey || shadowsDue) {
         st.setHouses(buildHouses(list, lite, { walls: walls !== wallKey, roofs: roofs !== roofKey }));
         linesDue = true;
@@ -1336,6 +1452,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         shadowsDue = false;
         castKey = bodyKey;
         st.relight(turned);
+        n = 0;
+      } else if (recut) {
+        castKey = "";
         n = 0;
       }
       return true;
@@ -1359,8 +1478,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       build();
       return;
     }
-    const waiting = sharpening();
-    if (linesDue && source && penned()) {
+    const waiting = gettingReady();
+    if (linesDue && source && styled()?.progs.line) {
       linesDue = false;
       stage.setLines(PENCIL.ruledLines(stage.yard!, buildingsOf(source, mid, looks)));
       n = 0;
@@ -1421,10 +1540,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   return {
     look(l) {
       if (l === look) return;
-      const ready = l === "light" || !!pens;
-      if (ready && penned() !== (l === "light" ? null : pens)) holdLook();
       look = l;
-      if (ready) anew();
+      if (l !== shown && isReady(l)) putUp();
     },
     rise(t) {
       risen = t < RISEN ? t : STILL;
@@ -1495,10 +1612,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       if (off || failed) return false;
       const resting = stage && !dirty && !stale && amount() >= 1 && stage.baked() && n >= stage.layers();
       const t = performance.now();
-      if (resting && look === "pencil" && !pens && !pensFailed) {
+      if (resting && awaited()) {
         // At rest, with another look on its way: this picture's kept as it
         // is until then.
-        sharpening();
+        gettingReady();
         return true;
       }
       if (resting) {
@@ -1515,7 +1632,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         return false;
       }
       last = 0;
-      if (!stage || dirty || !stage.baked() || fade < 1 || castKey !== bodyKey || (look === "pencil" && !pens && !pensFailed)) {
+      if (!stage || dirty || !stage.baked() || fade < 1 || castKey !== bodyKey || awaited()) {
         const before = amount();
         const had = !!stage && stage.baked();
         work();
@@ -1553,7 +1670,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       dropLast();
       if (stage) stage.dispose();
       else for (const [, p] of started) gl.deleteProgram(p);
-      for (const [, p] of pensStarted ?? []) gl.deleteProgram(p);
+      for (const set of Object.values(sets)) for (const [, p] of set.started) gl.deleteProgram(p);
       host.layer.dispose();
       gl.deleteProgram(copy.p);
       gl.deleteVertexArray(none);

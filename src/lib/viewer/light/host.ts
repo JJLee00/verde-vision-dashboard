@@ -33,16 +33,16 @@ export type Run = {
     margin: number;
     lit: number[];
     dim: number[];
-    /** In coloured pencil instead: the picture's pixels to one of the
-     *  page's, metres across one a metre away, and where the yard's middle
-     *  is; with the noise it's shaded by. */
-    pencil?: { px: number; per: number; mid: number[]; noise: WebGLTexture };
+    /** In another look instead, which numbers its own ending: the picture's
+     *  pixels to one of the page's, metres across one a metre away, and
+     *  where the yard's middle is; with the noise it's shaded by. */
+    ending?: { kind: number; px: number; per: number; mid: number[]; noise: WebGLTexture };
   };
 };
 
 const WALLS = 14;
 const GRAIN = 15;
-const NAMES = ["uToYard", "uSunM", "uPic", "uWallK", "uLit", "uDim", "uWalls", "uJob", "uNz", "uPen", "uPenM", "uPenO"] as const;
+const NAMES = ["uToYard", "uSunM", "uPic", "uWallK", "uLit", "uDim", "uWalls", "uJob", "uNz", "uEnd", "uPen", "uPenM", "uPenO"] as const;
 
 export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
   const raw: Record<string, unknown> = {};
@@ -126,9 +126,9 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
       });
       gl.activeTexture(gl.TEXTURE0 + WALLS);
       gl.bindTexture(gl.TEXTURE_2D, r.light?.walls ?? null);
-      if (r.light?.pencil) {
+      if (r.light?.ending) {
         gl.activeTexture(gl.TEXTURE0 + GRAIN);
-        gl.bindTexture(gl.TEXTURE_3D, r.light.pencil.noise);
+        gl.bindTexture(gl.TEXTURE_3D, r.light.ending.noise);
       }
       gl.activeTexture(gl.TEXTURE0);
       unit = 0;
@@ -136,7 +136,8 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
         gl.useProgram(p);
         gl.uniform1i(u.uWalls, WALLS);
         gl.uniform1i(u.uNz, GRAIN);
-        gl.uniform1f(u.uPen, r.light?.pencil?.px ?? 0);
+        gl.uniform1f(u.uEnd, r.light?.ending?.kind ?? 0);
+        gl.uniform1f(u.uPen, r.light?.ending?.px ?? 1);
         gl.uniform1f(u.uJob, r.job);
         if (!r.light) continue;
         const l = r.light;
@@ -146,9 +147,9 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
         gl.uniform2f(u.uWallK, l.soft, l.margin);
         gl.uniform3fv(u.uLit, l.lit);
         gl.uniform3fv(u.uDim, l.dim);
-        if (l.pencil) {
-          gl.uniform1f(u.uPenM, l.pencil.per);
-          gl.uniform3f(u.uPenO, l.pencil.mid[0], 0, l.pencil.mid[1]);
+        if (l.ending) {
+          gl.uniform1f(u.uPenM, l.ending.per);
+          gl.uniform3f(u.uPenO, l.ending.mid[0], 0, l.ending.mid[1]);
         }
       }
       gl.bindVertexArray(null);

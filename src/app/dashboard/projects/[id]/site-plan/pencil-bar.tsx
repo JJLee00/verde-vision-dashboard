@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PAPER } from "@/lib/viewer/light/pencil-plant";
+import { fineness, trimmed, usePicture } from "./niche-picture";
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
@@ -103,27 +104,6 @@ const show = (cv: HTMLCanvasElement, d: ImageData) => {
   cv.getContext("2d")!.putImageData(d, 0, 0);
 };
 
-/** How fine to draw: the screen's own pixels, and never less than two. */
-const fineness = () => Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1)));
-
-/** A picture, once it's here; null till then, or if it never comes. */
-function usePicture(src: string | null) {
-  const [got, setGot] = useState<{ src: string; img: HTMLImageElement } | null>(null);
-  useEffect(() => {
-    if (!src) return;
-    let gone = false;
-    const img = new Image();
-    img.onload = () => {
-      if (!gone) setGot({ src, img });
-    };
-    img.src = src;
-    return () => {
-      gone = true;
-    };
-  }, [src]);
-  return got && got.src === src ? got.img : null;
-}
-
 /* ── A niche ─────────────────────────────────────────────────────── */
 
 const [NW, NH] = [66, 82];
@@ -139,21 +119,6 @@ const arch = (g: CanvasRenderingContext2D, grow = 0) => {
   g.lineTo(x + w, y + h);
   g.closePath();
 };
-
-/** Its picture's pixels, without the empty edge round them. */
-function trimmed(img: HTMLImageElement): [number, number, number, number] {
-  const [w, h] = [img.naturalWidth, img.naturalHeight];
-  const c = document.createElement("canvas");
-  [c.width, c.height] = [w, h];
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, w, h).data;
-  let [x0, y0, x1, y1] = [w, h, 0, 0];
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++)
-      if (d[(y * w + x) * 4 + 3] > 20) [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x + 1), Math.min(y0, y), Math.max(y1, y + 1)];
-  return x1 > x0 ? [x0, y0, x1 - x0, y1 - y0] : [0, 0, w, h];
-}
 
 /** One niche, and what's in it. `plant`: a plant's picture, or a surface's. */
 function drawNiche(index: number, img: HTMLImageElement | null, plant: boolean, on: boolean): ImageData {
@@ -314,8 +279,22 @@ export function PencilStrip() {
   return <canvas ref={ref} aria-hidden className="vv-strip" style={{ left: -OVER, top: -OVER }} />;
 }
 
-/** Two small pictures its styles use: paper's tooth, which the icons are
- *  drawn through, and a patch of shading for a button that's on. */
+/** The paper, as a tile that joins up with itself: its grain, and the lines
+ *  its mould left across it. */
+function grain(w: number, h: number) {
+  const round = (x: number, y: number, cw: number, ch: number, s: number) => {
+    const [nx, ny, u, v] = [w / cw, h / ch, x / cw, y / ch];
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const at = (a: number, b: number) => hash(a % nx, b % ny, s);
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t * t * (3 - 2 * t);
+    return mix(mix(at(i, j), at(i + 1, j), u - i), mix(at(i, j + 1), at(i + 1, j + 1), u - i), v - j);
+  };
+  return (x: number, y: number) => 0.04 * round(x, y, 48, 3, 81) + 0.02 * round(x, y, 1.5, 1.5, 82);
+}
+
+/** Small pictures its styles use (and the page's round it, looks.css): the
+ *  paper; a ruled line across it and down it; its tooth, which the icons
+ *  are drawn through; and a patch of shading for a button that's on. */
 export function usePencilMarks(wanted: boolean): React.CSSProperties | undefined {
   const [marks, setMarks] = useState<React.CSSProperties>();
   useEffect(() => {
@@ -328,7 +307,22 @@ export function usePencilMarks(wanted: boolean): React.CSSProperties | undefined
       show(c, p.done());
       return `url(${c.toDataURL()})`;
     };
+    // A ruled edge, gone over twice, the second time finer.
+    const ruled = (w: number, h: number) => {
+      const p = sheetOf(w, h, s);
+      const tall = h > w;
+      for (const [at, wide, k] of [[2, 1.6, 0.92], [4.6, 0.8, 0.5]]) {
+        const much = p.cover((g) => (tall ? g.fillRect(at - wide / 2, 0, wide, h) : g.fillRect(0, at - wide / 2, w, wide)));
+        p.lay(INK, much, (x, y) => k * (0.5 + 0.55 * tooth(x, y)) * (0.8 + 0.4 * noise(x / 40, y / 40, 91)));
+      }
+      const c = document.createElement("canvas");
+      show(c, p.done());
+      return `url(${c.toDataURL()})`;
+    };
     const next = {
+      "--ruled": ruled(900, 6),
+      "--ruled-down": ruled(6, 900),
+      "--grain": url(192, 192, hex("#8a6a48"), grain(192, 192)),
       "--tooth": url(64, 64, [0, 0, 0], (x, y) => 0.6 + 0.5 * tooth(x, y)),
       "--shading": url(64, 84, hex("#c98e62"), (x, y) => strokes(x * -0.574 + y * 0.819, 3.2, x, y, 0.36, 12)),
     } as React.CSSProperties;

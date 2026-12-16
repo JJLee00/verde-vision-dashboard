@@ -416,7 +416,7 @@ export function Schedule({
           counted.
         </p>
       )}
-      <div className="mx-4 mt-3 flex items-baseline justify-between border-t border-rule pt-3">
+      <div className="vv-total mx-4 mt-3 flex items-baseline justify-between border-t border-rule pt-3">
         <span className="text-sm font-semibold">Materials</span>
         <span className="font-serif text-xl" style={{ fontVariantNumeric: "tabular-nums" }}>
           {money(total)}

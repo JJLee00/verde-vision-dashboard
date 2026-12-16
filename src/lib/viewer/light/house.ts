@@ -98,7 +98,10 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
     const cos = clamp(p.out[0] * w.out[0] + p.out[1] * w.out[1], -1, 1);
     const half = Math.acos(cos) / 2;
     const take = out ? Math.min(ROUND * Math.tan(Math.min(half, 1.2)), p.len * 0.3, w.len * 0.3) : 0;
-    return { take, r: take > 0.004 ? take / Math.tan(half) : 0 };
+    // At an inside corner the two run on past each other, so their
+    // unevenness leaves no gap between them.
+    const inside = w.u[0] * p.out[0] + w.u[1] * p.out[1] > 0.05;
+    return { take, r: take > 0.004 ? take / Math.tan(half) : 0, on: inside ? -0.03 : take };
   });
 
   const open = standing(walls, b.look.openings);
@@ -144,7 +147,7 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
     const R = 0.035;
     const foot = () => -0.1;
     const head = () => top;
-    const [from, to] = [bend[i].take, w.len - bend[(i + 1) % n].take];
+    const [from, to] = [bend[i].on, w.len - bend[(i + 1) % n].on];
     let u = from;
     for (const q of open.filter((x) => x.wall === i).sort((a, c) => a.at - c.at)) {
       const k = SIZES[q.kind];
@@ -380,6 +383,62 @@ export function addRoof(g: Mesh, b: Building, fine: number, due = 0) {
   const frame = lowers(b.outline.reduce((t, p) => t + p[0], 0) / n, b.outline.reduce((t, p) => t + p[1], 0) / n, due + ROOF_AFTER);
   g.from = frame;
   roofOn(g, b, fine, due + TILES_AFTER, frame);
+  g.from = STANDS;
+}
+
+/** The same roof for a look without tiles: its slopes as they are, with a
+ *  board's thickness. Where each spot is on its slope, along the eave and up
+ *  from it, goes with it. */
+export function addPlainRoof(g: Mesh, b: Building, due = 0) {
+  const n = b.outline.length;
+  g.from = lowers(b.outline.reduce((t, p) => t + p[0], 0) / n, b.outline.reduce((t, p) => t + p[1], 0) / n, due + ROOF_AFTER);
+  const col = hex(b.look.tile);
+  const framed = roofFor(b);
+  if (!framed) {
+    const ring = wallsOf(b.outline).map((w) => w.a);
+    if (ring.length > 2) fill(g, offset(ring, -0.2), 1e9, (x, z) => ({ p: [x, b.height + 0.09, z], n: Y, c: mix(col, hex("#f3dfc0"), 0.2) }), M.plain, -99);
+    g.from = STANDS;
+    return;
+  }
+  const THICK = 0.17;
+  const eaveY = b.height - EAVES * PITCH + 0.1;
+  const at = (p: { x: number; z: number; up: number }, drop = 0): V3 => [p.x, eaveY + p.up * PITCH - drop, p.z];
+  const [cs, sn] = [Math.cos(Math.atan(PITCH)), Math.sin(Math.atan(PITCH))];
+  const trim = shade(col, 0.8);
+  /** The board along an edge. */
+  const board = (p: V3, q: V3, out: V3) => {
+    const s = g.v(p, out, trim, M.plain, -99);
+    g.v(q, out, trim, M.plain, -99);
+    g.v([q[0], q[1] - THICK, q[2]], out, trim, M.plain, -99);
+    g.v([p[0], p[1] - THICK, p[2]], out, trim, M.plain, -99);
+    g.q(s, s + 1, s + 2, s + 3);
+  };
+  for (const f of framed.roof.faces) {
+    const [p0, p1] = [f.pts[0], f.pts[1]];
+    const wide = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+    if (wide < 0.01) continue;
+    const u: V3 = [(p1.x - p0.x) / wide, 0, (p1.z - p0.z) / wide];
+    // The house is on this side of an eave.
+    const out: V3 = [u[2], 0, -u[0]];
+    if (f.gable) {
+      board(at(p0), at(f.pts[2]), out);
+      board(at(p1), at(f.pts[2]), out);
+      continue;
+    }
+    const N = norm([out[0] * sn, cs, out[2] * sn]);
+    const flat: XZ[] = f.pts.map((p) => [(p.x - p0.x) * u[0] + (p.z - p0.z) * u[2], p.up / cs]);
+    const t = new Mesh(64);
+    fill(t, flat, 1e9, (x, s) => ({ p: [x, 0, s], n: Y, c: col }), 0);
+    for (const [drop, side] of [[0, 1], [THICK, -1]]) {
+      const s = g.nv;
+      for (let i = 0; i < t.nv; i++) {
+        const [x, up] = [t.p[i * 3], t.p[i * 3 + 2]];
+        g.v([p0.x + u[0] * x - out[0] * up * cs, eaveY + up * sn - drop, p0.z + u[2] * x - out[2] * up * cs], mul(N, side), side > 0 ? col : trim, M.plain, side > 0 ? x : -99, up);
+      }
+      for (let i = 0; i < t.ni; i += 3) g.t(s + t.i[i], s + t.i[i + 1], s + t.i[i + 2]);
+    }
+    board(at(p0), at(p1), out);
+  }
   g.from = STANDS;
 }
 

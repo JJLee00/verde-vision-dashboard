@@ -44,6 +44,41 @@
 .vv-pencil [data-divider]{background:none}
 @media (prefers-reduced-motion:reduce){.vv-tools.vv-pencil{animation:none}}
 
+/* ── Painted desert (desert-bar.tsx): an adobe wall along the whole foot of
+   the view, with an arched niche for each slot ── */
+.vv-foot{position:absolute; z-index:20; left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; pointer-events:none}
+.vv-foot>*{pointer-events:auto}
+.vv-tools.vv-desert {
+  --wall:#c9432f; --deep:#98302f; --facet:#b53a30; --lit:#ffd05c; --chalk:#fffaf0;
+  align-self:stretch; justify-content:center; align-items:flex-start; gap:9px;
+  padding:20px 16px 9px; border:0; border-top:6px solid var(--lit); border-radius:0;
+  background:var(--wall); box-shadow:none; backdrop-filter:none;
+  animation:vv-rise .3s cubic-bezier(.2,.8,.3,1);
+}
+@keyframes vv-rise{from{transform:translateY(100%)}}
+.vv-desert>button,.vv-desert>button:hover:not(:disabled){height:80px; width:58px; border-color:transparent; background:none; color:var(--chalk)}
+.vv-desert>button:not(.vv-slot):hover:not(:disabled){background:var(--facet)}
+.vv-desert>button:focus-visible{outline-color:var(--lit)}
+.vv-desert>button:disabled{opacity:.5}
+.vv-desert>button.vv-on,.vv-desert>button.vv-on:hover:not(:disabled){background:var(--deep); color:var(--lit)}
+.vv-desert [data-divider]{width:6px; background:none}
+.vv-tools.vv-desert>button.vv-slot,
+.vv-tools.vv-desert>button.vv-slot[aria-pressed=true]{
+  display:block; place-items:normal; width:88px; height:auto; padding:0; border:0; border-radius:44px 44px 6px 6px;
+  background:none; box-shadow:none; transform:none; text-align:center; color:var(--chalk);
+  transition:transform .26s cubic-bezier(.2,1.5,.4,1);
+}
+.vv-arch{position:relative; display:block; height:80px; overflow:hidden; border-radius:44px 44px 5px 5px; background:linear-gradient(118deg,var(--deep) 43%,var(--facet) 43.6%)}
+.vv-arch:after{content:""; position:absolute; inset:0; background:linear-gradient(118deg,#f6b94a 43%,var(--lit) 43.6%); opacity:0; transition:opacity .16s}
+.vv-arch canvas{position:absolute; z-index:1; inset:0; width:100%; height:100%}
+.vv-slot[aria-pressed=true] .vv-arch:after{opacity:1}
+.vv-desert .vv-name{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; text-align:center; max-height:30px; padding-bottom:3px; margin-top:6px; font-size:12px; font-weight:600; line-height:1.1; text-wrap:balance}
+.vv-desert .vv-index{top:-3px; left:3px; font:600 10.5px var(--font-sans,inherit); color:var(--chalk)}
+.vv-tools.vv-desert>button.vv-slot:hover:not(:disabled),.vv-tools.vv-desert>button.vv-slot.vv-target{background:none; transform:translateY(-3px)}
+.vv-tools.vv-desert>button.vv-slot[aria-pressed=true],.vv-tools.vv-desert>button.vv-slot[aria-pressed=true]:hover{transform:translateY(-8px)}
+.vv-desert .vv-slot[aria-pressed=true] .vv-name{font-weight:700; color:var(--lit)}
+@media (prefers-reduced-motion:reduce){.vv-tools.vv-desert{animation:none}.vv-tools.vv-desert>button.vv-slot{transition:none}}
+
 /* ── The 3D view's themes (look-picker.tsx) ── */
 .vv-looks{animation:vv-looks .16s ease-out; transform-origin:50% 0}
 @keyframes vv-looks{from{opacity:0;transform:translateY(-5px) scale(.985)}}

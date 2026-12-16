@@ -14,7 +14,9 @@ import { PLANTS, plantForKey, thumbnailURL, type CatalogPlant } from "@/lib/desi
 import { OFFERED_SURFACES, plantPrice, surfaceRate } from "@/lib/site-plan/design";
 import type { PlanPlant, PlanSurface } from "@/lib/site-plan/plan";
 import { surfaceCase, SurfaceSwatch } from "./drawing";
-import { Niche, PencilStrip, usePencilMarks } from "./pencil-bar";
+import { DesertNiche } from "./desert-bar";
+import { Niche, PencilStrip } from "./pencil-bar";
+import type { ViewLook } from "@/lib/viewer/light/layer";
 import { CursorIcon, PlusIcon, RedoIcon, RulerIcon, SearchIcon, UndoIcon } from "./icons";
 import { money, SURFACE_TOOLS, Thumb } from "./design-panels";
 import type { Tool } from "./sheet";
@@ -103,7 +105,7 @@ export function InventoryBar({
   editable,
   onPool,
   poolsNote = null,
-  pencil = false,
+  look = "light",
 }: {
   addRef?:React.RefObject<HTMLButtonElement|null>;
   slots: Slot[];
@@ -130,10 +132,11 @@ export function InventoryBar({
    *  be built here, and `poolsNote` says why. */
   onPool?: (pick: PoolPick) => void;
   poolsNote?: string | null;
-  /** Drawn in coloured pencil, like the 3D view it's over. */
-  pencil?: boolean;
+  /** The theme of the 3D view it's over. The plan's bar is always the
+   *  plain one. */
+  look?: ViewLook;
 }) {
-  const marks = usePencilMarks(pencil);
+  const pencil = look === "pencil";
   const box = useRef<HTMLDivElement>(null);
   // The slot whose sizes are open, and the slot the catalog fills.
   const [pop, setPop] = useState<number | null>(null);
@@ -206,7 +209,7 @@ export function InventoryBar({
   return (
     <div
       ref={box}
-      className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center"
+      className={look === "desert" ? "vv-foot" : "pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center"}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
@@ -266,7 +269,7 @@ export function InventoryBar({
         </div>
       )}
 
-      <div className={pencil ? "vv-tools vv-pencil" : "vv-tools"} style={marks} aria-label="Design inventory" role="group">
+      <div className={look === "light" ? "vv-tools" : `vv-tools vv-${look}`} aria-label="Design inventory" role="group">
         {pencil && <PencilStrip />}
         <BarButton on={false} title="Undo (⌘Z)" disabled={!canUndo} onClick={onUndo}>
           <UndoIcon size={21} />{tracing?"Undo point":"Undo"}
@@ -287,7 +290,7 @@ export function InventoryBar({
             on={moving!=null?moving===i:browsing!=null?browsing===i:(armed || onBare) && i===active}
             open={pop === i || browsing === i}
             prices={prices}
-            pencil={pencil}
+            look={look}
             disabled={!editable}
             onClick={() => click(i)}
             onDoubleClick={() => {if(slot && browsing==null && moving==null) setPop(p=>p===i?null:i);}}
@@ -335,7 +338,7 @@ function SlotButton({
   on,
   open,
   prices,
-  pencil,
+  look,
   disabled,
   onClick,
   onDoubleClick,
@@ -348,7 +351,7 @@ function SlotButton({
   on: boolean;
   open: boolean;
   prices: Record<string, number>;
-  pencil: boolean;
+  look: ViewLook;
   disabled: boolean;
   onClick: () => void;
   onDoubleClick: () => void;
@@ -362,6 +365,7 @@ function SlotButton({
   const clearHold=()=>{if(hold.current)clearTimeout(hold.current);};
   useEffect(()=>clearHold,[]);
   const info = slot ? slotName(slot) : null;
+  const pictures = { plant: info?.plant ? thumbnailURL(info.plant) : null, surface: slot?.kind === "surface" ? surfaceCase(slot.style) : null };
   const price = !slot ? 0 : slot.kind === "plant" ? plantPrice(slot, prices) : surfaceRate(slot.style, prices);
   return (
     <button
@@ -402,8 +406,13 @@ function SlotButton({
       className={"vv-slot"+(over || open?" vv-target":"")}
     >
       <span className="vv-index">{index+1}</span>
-      {pencil ? (
-        <Niche index={index} plant={info?.plant ? thumbnailURL(info.plant) : null} surface={slot?.kind === "surface" ? surfaceCase(slot.style) : null} on={on} />
+      {look === "pencil" ? (
+        <Niche index={index} {...pictures} on={on} />
+      ) : look === "desert" ? (
+        <>
+          <DesertNiche {...pictures} />
+          <span className="vv-name">{info?.name ?? "Empty"}</span>
+        </>
       ) : info?.plant ? <Thumb plant={info.plant} size={52}/> : slot?.kind==="surface" ?
         <span className="overflow-hidden rounded-lg"><SurfaceSwatch style={slot.style} size={50}/></span>:null}
     </button>

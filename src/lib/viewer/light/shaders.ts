@@ -2,6 +2,7 @@
 // and one bounce off whatever the sun hits. `M` in mesh.ts numbers the
 // materials.
 
+import { DESERT_PLANT } from "./desert-plant";
 import { PENCIL_PLANT } from "./pencil-plant";
 import { RISE_GLSL } from "./rise";
 
@@ -283,8 +284,8 @@ void main(){
  *  a shadow. */
 export const PLANT_LIGHT = `
 uniform highp mat4 uToYard; uniform highp mat4 uSunM; uniform highp vec4 uPic; uniform highp vec2 uWallK;
-uniform highp vec3 uLit; uniform highp vec3 uDim; uniform highp sampler2D uWalls; uniform highp float uJob;
-${PENCIL_PLANT}
+uniform highp vec3 uLit; uniform highp vec3 uDim; uniform highp sampler2D uWalls; uniform highp float uJob,uEnd;
+${PENCIL_PLANT}${DESERT_PLANT}
 void main(){
   plant();
   if(uJob>1.5){ highp vec3 k=fract(vec3(gl_FragCoord.xyx)*.1031); k+=dot(k,k.yzx+33.33); if(o.a<mix(.10,.85,fract((k.x+k.y)*k.z))) discard; return; }
@@ -297,6 +298,7 @@ void main(){
     for(int i=0;i<6;i++){ highp float f=sqrt((float(i)+.5)/6.),t=float(i)*2.39996+a; v+=textureLod(uWalls,c.xy+vec2(cos(t),sin(t))*f*uWallK.x,0.).r<c.z-uWallK.y?0.:1.; }
     v/=6.;
   }
-  if(uPen>0.) o.rgb=pencilled(o.rgb/o.a,q.xyz/q.w+uPenO,uPenM/abs(q.w),v)*o.a;
+  if(uEnd>1.5){ o.rgb=flatly(o.rgb/o.a,v); o.a=firm(o.a); o.rgb*=o.a; }
+  else if(uEnd>.5) o.rgb=pencilled(o.rgb/o.a,q.xyz/q.w+uPenO,uPenM/abs(q.w),v)*o.a;
   else o.rgb*=mix(uDim,uLit,v);
 }`;

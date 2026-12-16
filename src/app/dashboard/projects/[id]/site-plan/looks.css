@@ -1,0 +1,57 @@
+/* The page round the 3D view, in the view's theme (look.ts): the top bar,
+   the list, the 2D/3D switch, the cards and the catalog. Only while 3D is
+   up: in 2D, and on the Blueprint tab, the page has its own colours back.
+
+   A theme is the page's own colours (globals.css) given again, so whatever
+   is drawn with those follows; then the few things that aren't colour. */
+
+.vv-page>header,.vv-page>div>aside{transition:background-color .45s,border-color .45s}
+
+/* Plants in the list stand in arches, like the bar's. */
+.vv-page[data-look] aside li img{border-radius:12px 12px 3px 3px}
+.vv-page[data-look]>div>aside{position:relative}
+
+/* Cards the plain page has in white. */
+.vv-page[data-look] .bg-white{background-color:var(--card-hover)}
+/* The tab that folds the pool builder away. */
+.vv-page[data-look]>div>button{background:var(--field)}
+
+/* ── Painted desert: one flat field, plum ink, no panels ── */
+.vv-page[data-look=desert]{
+  --field:#f6bd8d;
+  --paper:#f6bd8d; --paper-deep:#eaa873; --card:#fde3c0; --card-hover:#fff1dc;
+  --ink:#3a1733; --text:#45203c; --text-muted:#6a3a4c; --text-faint:#85505a;
+  --accent:#5b2352; --accent-bright:#7b3a6f; --accent-dim:#431a3c; --accent-soft:rgba(91,35,82,.22);
+  --clay:#9c2a22; --on-clay:#fff1dc; --gold:#9a5a10;
+  --rule:rgba(58,23,51,.17); --rule-strong:rgba(58,23,51,.34); --border:rgba(58,23,51,.2);
+  --font-newsreader:var(--font-schibsted);
+}
+.vv-page[data-look=desert] .font-serif{font-weight:700; letter-spacing:-.02em; font-variant-numeric:proportional-nums!important}
+.vv-page[data-look=desert]>header{background:var(--field); border-color:var(--rule-strong); box-shadow:none}
+.vv-page[data-look=desert]>div>aside{--card-hover:#fcd3a8; background:var(--field); border-color:var(--rule-strong)}
+.vv-page[data-look=desert] aside li img{border-color:transparent; background:#fde0bb}
+.vv-page[data-look=desert] .vv-total{border-top:2px solid var(--ink)}
+.vv-page[data-look=desert] .vv-total .font-serif{font-size:26px; line-height:1; font-weight:800; letter-spacing:-.015em}
+
+/* ── Pencil: the same tracing paper, ruled (the paper and the lines are
+      drawn in pencil-bar.tsx) ── */
+.vv-page[data-look=pencil]{
+  --field:#f1e6cc;
+  --paper:#f1e6cc; --paper-deep:#e2d2ae; --card:#f8f1df; --card-hover:#fdf9ee;
+  --ink:#35201a; --text:#4b3026; --text-muted:#775646; --text-faint:#92735f;
+  --accent:#a1492a; --accent-bright:#b95c3a; --accent-dim:#7f3820; --accent-soft:rgba(161,73,42,.22);
+  --clay:#8c2419; --on-clay:#f8f1df; --gold:#946a22;
+  --rule:rgba(75,48,38,.2); --rule-strong:rgba(75,48,38,.42); --border:rgba(75,48,38,.24);
+}
+.vv-page[data-look=pencil]>header,.vv-page[data-look=pencil]>div>aside{background:var(--grain) 0 0/192px 192px var(--field); border-color:transparent; box-shadow:none}
+.vv-page[data-look=pencil]>header{position:relative}
+.vv-page[data-look=pencil]>div>aside{--card-hover:#f9f2e0}
+/* Ruled edges that run past each other where they meet, the way the house's
+   corners do. The one down is the 3D view's own right edge, so the list can
+   scroll under it. */
+.vv-page[data-look=pencil]>header:after,.vv-page[data-look=pencil]>div>main:after{content:""; position:absolute; z-index:21; pointer-events:none}
+.vv-page[data-look=pencil]>header:after{left:0; right:0; bottom:-3px; height:6px; background:var(--ruled) 0 0/900px 6px repeat-x}
+.vv-page[data-look=pencil]>div>main:after{right:-4px; top:-13px; bottom:0; width:6px; background:var(--ruled-down) 0 0/6px 900px repeat-y}
+.vv-page[data-look=pencil] aside li img{border-color:#4b3026a8; background:#f8f1df}
+.vv-page[data-look=pencil] .vv-total{border-top:1.5px solid #4b3026b0}
+@media (prefers-reduced-motion:reduce){.vv-page>header,.vv-page>div>aside{transition:none}}
