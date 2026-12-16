@@ -31,7 +31,7 @@ export type Slot = { kind: "plant"; key: string; size: string } | { kind: "surfa
 
 export const SLOT_COUNT = 7;
 
-const CATEGORIES = ["Succulent", "Tree", "Shrub", "Groundcover", "Lighting", "Hardscape", "Pools"];
+const CATEGORIES = ["Succulent", "Tree", "Shrub", "Groundcover", "Lighting", "Hardscape", "Furniture", "Pools"];
 const TOOL_NAME: Partial<Record<Tool, string>> = { rect: "Rectangle", area: "Shape", circle: "Circle" };
 const STORE = "vv.design-bar.v1";
 

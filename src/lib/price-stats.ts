@@ -1,6 +1,7 @@
-// Shared types and pure helpers for the Plant Prices / Hardscape Prices
-// pages: catalog slicing (gallon-sized plants vs Small/Medium/Large
-// hardscape + specimen items) and stat-tile aggregation.
+// Shared types and pure helpers for the Plant Prices / Hardscape Prices /
+// Furniture Prices pages: catalog slicing (gallon-sized plants vs
+// Small/Medium/Large hardscape + specimen items vs one-size furniture) and
+// stat-tile aggregation.
 
 import catalog from "@/lib/catalog.json";
 
@@ -35,12 +36,20 @@ const plants = catalog.plants as CatalogPlant[];
 // An item is "hardscape-priced" when it's sold Small/Medium/Large —
 // boulders, pools, and specimen plants like Saguaro — regardless of its
 // botanical category.
+// Furniture (made by the Asset Swarm) is one size, "Each", and has its own
+// Furniture Prices page.
+export const FURNITURE = "Furniture";
+const EACH = "Each";
+
 export function splitCatalog() {
+  const furniture = (p: CatalogPlant) => p.category === FURNITURE;
   return {
-    plantItems: plants.filter((p) => !p.sizes.some((s) => SML.has(s.size))),
-    hardscapeItems: plants.filter((p) => p.sizes.some((s) => SML.has(s.size))),
-    plantSizes: catalog.sizeOrder.filter((s) => !SML.has(s)),
+    plantItems: plants.filter((p) => !furniture(p) && !p.sizes.some((s) => SML.has(s.size))),
+    hardscapeItems: plants.filter((p) => !furniture(p) && p.sizes.some((s) => SML.has(s.size))),
+    furnitureItems: plants.filter(furniture),
+    plantSizes: catalog.sizeOrder.filter((s) => !SML.has(s) && s !== EACH),
     hardscapeSizes: catalog.sizeOrder.filter((s) => SML.has(s)),
+    furnitureSizes: catalog.sizeOrder.filter((s) => s === EACH),
   };
 }
 

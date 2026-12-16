@@ -18,6 +18,7 @@ const CATEGORY_LABELS: [string, string][] = [
   ["Grass", "Grasses"],
   ["Hardscape", "Boulders & Pools"],
   ["Lighting", "Lighting"],
+  ["Furniture", "Furniture"],
   ["Placeholder", "Placeholders"],
 ];
 

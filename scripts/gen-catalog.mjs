@@ -37,6 +37,7 @@ const SIZE_RAW = {
   small: "Small",
   medium: "Medium",
   large: "Large",
+  each: "Each",
 };
 
 // Canonical column order for the Prices grid.
@@ -52,6 +53,7 @@ const CATEGORY_RAW = {
   groundcover: "Groundcover",
   hardscape: "Hardscape",
   lighting: "Lighting",
+  furniture: "Furniture",
 };
 
 // Mirror the app's care enums (raw values are display-ready strings).
@@ -77,7 +79,16 @@ const swift = readFileSync(SWIFT_PATH, "utf8");
 const start = swift.indexOf("static let sampleCatalog");
 if (start === -1) throw new Error("sampleCatalog not found in " + SWIFT_PATH);
 const endMarker = swift.indexOf("extension SIMD3", start);
-const body = swift.slice(start, endMarker === -1 ? undefined : endMarker);
+// Furniture made by the Asset Swarm lives in its own generated file beside
+// PlantItem.swift (sampleCatalog appends it), in the same PlantItem( format.
+const FURNITURE_PATH = join(dirname(SWIFT_PATH), "FurnitureCatalog.swift");
+let furniture = "";
+try {
+  furniture = readFileSync(FURNITURE_PATH, "utf8");
+} catch {
+  // An app checkout from before the Furniture section: no furniture.
+}
+const body = swift.slice(start, endMarker === -1 ? undefined : endMarker) + "\n" + furniture;
 
 const allChunks = body.split(/PlantItem\(\s*\n/).slice(1);
 if (allChunks.length === 0) throw new Error("No PlantItem entries parsed");
@@ -196,7 +207,7 @@ if (styleCases.length === 0) throw new Error("No HardscapeStyle cases parsed");
 const surfaces = styleCases.map(([, caseName, style]) => ({ case: caseName, style }));
 
 const out = {
-  source: "Verde-Vision app PlantItem.sampleCatalog",
+  source: "Verde-Vision app PlantItem.sampleCatalog (incl. FurnitureCatalog.swift)",
   generatedAt: new Date().toISOString().slice(0, 10),
   sizeOrder: usedSizes,
   laborDefaults,

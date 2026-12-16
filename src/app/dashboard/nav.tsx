@@ -39,6 +39,16 @@ const items = [
     ),
   },
   {
+    href: "/dashboard/furniture-prices",
+    label: "Furniture Prices",
+    icon: (
+      <>
+        <path d="M5 11V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5" />
+        <path d="M3 11h18v5H3zM5 16v4M19 16v4" />
+      </>
+    ),
+  },
+  {
     href: "/dashboard/company",
     label: "Company",
     icon: (

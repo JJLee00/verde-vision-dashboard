@@ -69,7 +69,7 @@ export default async function PlantLibraryPage() {
       ]}
       sizeOrder={catalog.sizeOrder}
       sizeOptions={catalog.sizeOrder.filter(
-        (s) => !["Small", "Medium", "Large"].includes(s)
+        (s) => !["Small", "Medium", "Large", "Each"].includes(s)
       )}
       priceOverrides={data.plantPrices}
       usage={usage}
