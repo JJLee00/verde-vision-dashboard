@@ -36,6 +36,7 @@ import {
 import { earcut, hull3, rgb3, rgba, type Rgba } from "./geom";
 import { flowerPalette, MeshBuilder, type Built } from "./mesh";
 import { buildSucculent, SUCCULENT_MODELS } from "./succulents";
+import { buildFurniture, furnitureReady } from "./furniture";
 import { buildGlyph, GLYPH_MODELS } from "./glyphs";
 import { madagascar } from "./madagascar";
 import { firestick } from "./firestick";
@@ -98,6 +99,10 @@ export const GL_MODELS = new Set([
   "Firestick",
   ...GLYPH_MODELS,
 ]);
+
+/** Whether the layer can draw this model now: the plants always, and a
+ *  piece of furniture once its body has arrived. */
+export const drawable = (model: string) => GL_MODELS.has(model) || furnitureReady(model);
 
 const INK_EDGE = rgba("rgba(28,42,33,0.4)");
 const GOLD_EDGE = rgba("rgba(168,123,47,0.6)");
@@ -180,7 +185,8 @@ export function buildPlant(p: GLPlant): Built {
       firestick(b, x, z, h, rot);
       break;
     default:
-      if (SUCCULENT_MODELS.has(p.model)) buildSucculent(b, p.model, x, z, h, rw, rot, id);
+      if (furnitureReady(p.model)) buildFurniture(b, p.model, x, z, rot);
+      else if (SUCCULENT_MODELS.has(p.model)) buildSucculent(b, p.model, x, z, h, rw, rot, id);
       else if (GLYPH_MODELS.has(p.model)) buildGlyph(b, p.model, x, z, h, rw, rot, p.g, p.scale);
       else buildTree(b, p.model, x, z, h, rw, rot, id);
   }

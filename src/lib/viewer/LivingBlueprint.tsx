@@ -57,7 +57,9 @@ import { FS_N, FS_WIDTHS, FS_BATCH, FS_BATCHES, FS_TONES, growFirestick } from "
 import { type BoulderPlant, growBoulder } from "./bodies/boulder";
 import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CREASES, AZR_FLECKS, azrFleckFace, azrFleckSize, azrFleckLight, type AzRock, growAzRock } from "./bodies/azBoulder";
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
-import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
+import { furnitureArrived, furnitureBody } from "./bodies/furniture";
+import { paintFurniture } from "./bodies/furniture-canvas";
+import { drawable, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
 import { createViewLayer, isLight, type LightLayer, type Quiet, type ViewLook } from "./light/layer";
 import { wayOf } from "./light/rise";
 import { FT } from "./light/yard";
@@ -5920,7 +5922,10 @@ export function LivingBlueprint({
 
       ctx!.globalAlpha = bodyA * fade;
       const body = () => {
-        if (inst.model === "WhiteDawnLantana") {
+        if (meta.kind === "furniture") {
+          const b = furnitureBody(inst.model);
+          if (b) paintFurniture(ctx!, b, P, eye, { x, z, rot: symRot, gold: sel || hover, lw, W, H, spanPx: ftPx(x, z, b.span) });
+        } else if (inst.model === "WhiteDawnLantana") {
           drawWhiteDawnBody(x, z, h, rw, symRot, inst.id, sel || hover, lw);
         } else if (inst.model === "PurpleLantana") {
           drawPurpleLantanaBody(x, z, h, rw, symRot, inst.id, sel || hover);
@@ -6245,7 +6250,7 @@ export function LivingBlueprint({
       const glPlants: GLPlant[] = [];
       if (gl) {
         for (const inst of placed) {
-          if (!GL_MODELS.has(inst.model) || lifted?.from.has(inst.id)) continue;
+          if (!drawable(inst.model) || lifted?.from.has(inst.id)) continue;
           const { sel, hover } = picksOf(inst);
           const { h, rw } = matureOf(inst, g);
           glPlants.push({
@@ -7042,7 +7047,7 @@ export function LivingBlueprint({
         W, H, mid.top, mid.right, ...shiftRef.current.now, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
         designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
-        rendererRef.current, glLayerRef.current?.layer?.materialRevision,
+        rendererRef.current, glLayerRef.current?.layer?.materialRevision, furnitureArrived(),
         performance.now() < growth.until && !cam.waiting ? performance.now() : 0,
         isLight(glLayerRef.current?.layer ?? null) && (glLayerRef.current!.layer as LightLayer).away,
       ].join();

@@ -429,8 +429,8 @@ export function Schedule({
     <>
       {unpriced && (
         <p className={`${side} pt-1 text-[11px] leading-relaxed text-faint`}>
-          A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices and Hardscape
-          Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
+          A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices, Hardscape
+          Prices and Furniture Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
         </p>
       )}
       {others > 0 && (

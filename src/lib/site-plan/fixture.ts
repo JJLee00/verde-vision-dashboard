@@ -2,6 +2,7 @@
 // property's plan lives in the repo. On the photo it lands on some real
 // neighbourhood; it isn't meant to match the roofs there.
 
+import catalog from "@/lib/catalog.json";
 import type { LocalPoint, ProjectFileJSON } from "@/lib/viewer/types";
 import { designFromPlan, geoToLocal } from "./design";
 import { addFeature, readied } from "@/lib/pool/edit";
@@ -163,6 +164,37 @@ export const FIXTURE_MASSED: SitePlan = {
     },
   },
 };
+
+/** Every piece of furniture the catalog has, set out in rows with a few
+ *  plants and a patio under them: where a new piece is looked at, in plan
+ *  and in 3D, before it goes live (?furniture=1). */
+export const FIXTURE_FURNITURE: SitePlan = (() => {
+  const pieces = catalog.plants.filter((p) => p.category === "Furniture");
+  const wide = (key: string) => (pieces.find((p) => p.key === key)?.matureWidthFt ?? 3) * 0.3048;
+  const rows: { key: string; x: number }[][] = [[]];
+  let x = -13;
+  for (const { key } of pieces) {
+    const w = wide(key) + 1.1;
+    if (x + w > 13) {
+      rows.push([]);
+      x = -13;
+    }
+    rows[rows.length - 1].push({ key, x: x + w / 2 });
+    x += w;
+  }
+  return {
+    ...FIXTURE_PLAN,
+    boundary: [[-16, -16], [16, -16], [16, 16], [-16, 16]],
+    features: [],
+    plants: [
+      ...rows.flatMap((r, i) => r.map((p) => ({ key: p.key, size: "Each", x: p.x, z: -9 + i * 6 }))),
+      { key: "golden barrel cactus", size: "5g", x: -14.4, z: 12 },
+      { key: "blue palo verde", size: '24" Box', x: 10, z: 12 },
+      { key: "agave americana", size: "5g", x: -11.6, z: 12.4 },
+    ].map((p, i) => ({ ...plant(i, p.key, p.size, p.x, p.z, 0), id: `00000000-0000-4000-8000-0000000004${i.toString(16).padStart(2, "0")}` })),
+    surfaces: [{ id: pid(60), style: "Travertine", shape: "area", points: [[-14, -12], [0, -12], [0, 10], [-14, 10]] }],
+  };
+})();
 
 /** A desert yard: a low house, a long pool, and cactus. */
 export const FIXTURE_DESERT: SitePlan = {

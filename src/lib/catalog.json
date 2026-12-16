@@ -1463,8 +1463,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        76,
-        94
+        150,
+        62
       ]
     },
     {
@@ -1493,8 +1493,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        107,
-        107
+        76,
+        94
       ]
     },
     {
@@ -1523,8 +1523,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        340,
-        66
+        107,
+        107
       ]
     },
     {
@@ -1553,8 +1553,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        200,
-        70
+        340,
+        66
       ]
     },
     {
@@ -1584,7 +1584,7 @@
       "lifespan": null,
       "footprintCm": [
         200,
-        75
+        70
       ]
     },
     {
@@ -1613,8 +1613,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        366,
-        305
+        200,
+        75
       ]
     },
     {
@@ -1643,8 +1643,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        490,
-        400
+        366,
+        305
       ]
     },
     {
@@ -1673,8 +1673,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        240,
-        120
+        490,
+        400
       ]
     },
     {
@@ -1703,8 +1703,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        100,
-        40
+        240,
+        120
       ]
     },
     {
@@ -1733,8 +1733,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        55,
-        55
+        100,
+        40
       ]
     },
     {
@@ -1763,8 +1763,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        200,
-        80
+        55,
+        55
       ]
     },
     {
@@ -1793,8 +1793,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        180,
-        90
+        200,
+        80
       ]
     },
     {
@@ -1823,8 +1823,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        70,
-        70
+        180,
+        90
       ]
     },
     {
@@ -1853,8 +1853,8 @@
       "growthRate": null,
       "lifespan": null,
       "footprintCm": [
-        274,
-        183
+        70,
+        70
       ]
     },
     {
@@ -1881,7 +1881,11 @@
       "coldToleranceFahrenheit": null,
       "bloomPeriod": null,
       "growthRate": null,
-      "lifespan": null
+      "lifespan": null,
+      "footprintCm": [
+        274,
+        183
+      ]
     }
   ],
   "surfaces": [

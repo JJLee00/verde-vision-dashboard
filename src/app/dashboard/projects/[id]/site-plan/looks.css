@@ -68,7 +68,7 @@
 .vv-fold{display:flex; flex-shrink:0; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:12px; font-weight:600; color:var(--text-muted); cursor:pointer}
 .vv-fold>span:last-child{display:flex; align-items:center; gap:5px}
 .vv-fold:hover{color:var(--ink)}
-.vv-folds{display:grid; flex-shrink:0; grid-template-rows:1fr; transition:grid-template-rows .38s cubic-bezier(.4,0,.2,1),opacity .24s}
+.vv-folds{display:grid; grid-template-columns:minmax(0,1fr); flex-shrink:0; grid-template-rows:1fr; transition:grid-template-rows .38s cubic-bezier(.4,0,.2,1),opacity .24s}
 .vv-folds[data-grows]{flex-shrink:1; min-height:0}
 .vv-folds>div{min-height:0; overflow-x:clip}
 .vv-folds:not([data-grows])>div{overflow:hidden}

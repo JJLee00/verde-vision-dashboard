@@ -11,6 +11,7 @@
     "gen:catalog": "node scripts/gen-catalog.mjs",
     "sync:catalog": "node scripts/gen-catalog.mjs && python3 scripts/sync-thumbs.py",
     "check:estimate": "node scripts/check-estimate-parity.mjs",
+    "gen:furniture": "python3 scripts/gen-furniture.py",
     "gen:plan-symbols": "node scripts/gen-plan-symbols.mjs",
     "check:plan-symbols": "node scripts/gen-plan-symbols.mjs --check",
     "check:blueprint": "node scripts/check-blueprint-parity.mjs",

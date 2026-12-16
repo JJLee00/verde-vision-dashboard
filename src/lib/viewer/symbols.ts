@@ -26,6 +26,7 @@
 // drawing holds still.
 
 import appCatalog from "@/lib/catalog.json";
+import furniturePlans from "./furniture/plan.json";
 
 export type EdgeKind =
   | "plain"
@@ -894,28 +895,35 @@ export const BY_KIND: Record<string, PlanSymbol> = {
   furniture: FOOTPRINT(1, 1),
 };
 
-/** Furniture is drawn as its footprint: a rectangle W × D, scaled so its
- *  corners touch the unit circle (the plan radius is half the longer side
- *  in the app, so this keeps the mark inside it). */
-function FOOTPRINT(w: number, d: number): PlanSymbol {
-  const diag = Math.hypot(w, d);
-  const x = w / diag;
-  const y = d / diag;
-  return {
+/** Furniture is drawn as it is from above: the outline of its model, and the
+ *  few lines inside it a drafter would add, both written by
+ *  scripts/gen-furniture.py. Measured in halves of its longer side, which is
+ *  the radius it's drawn at, so it prints at its true size. Its corners pass
+ *  that radius, as a rectangle's do. */
+for (const [model, p] of Object.entries(furniturePlans as unknown as Record<string, { outline: [number, number][]; lines: Seg[] }>)) {
+  SYMBOLS[model] = {
     edge: "poly",
     n: 0,
     d: 0,
     centre: "none",
-    polys: [[[x, y], [-x, y], [-x, -y], [x, -y]]],
+    polys: [p.outline],
+    ...(p.lines.length ? { interior: { kind: "lines", segs: p.lines } } : {}),
   };
 }
-
+// A piece with no drawing yet is its footprint, at its true size too.
 for (const plant of appCatalog.plants as { category: string; sizes?: { modelName?: string }[]; footprintCm?: number[] }[]) {
   if (plant.category !== "Furniture" || !plant.footprintCm) continue;
   const [w, d] = plant.footprintCm;
   for (const size of plant.sizes ?? []) {
     if (size.modelName && !SYMBOLS[size.modelName]) SYMBOLS[size.modelName] = FOOTPRINT(w, d);
   }
+}
+
+/** A plain rectangle, `w` by `d`, its longer side the symbol's width. */
+function FOOTPRINT(w: number, d: number): PlanSymbol {
+  const x = w / Math.max(w, d);
+  const y = d / Math.max(w, d);
+  return { edge: "poly", n: 0, d: 0, centre: "none", polys: [[[x, y], [-x, y], [-x, -y], [x, -y]]] };
 }
 
 /** The symbol for a placed model. `null` means "draw nothing here" — the

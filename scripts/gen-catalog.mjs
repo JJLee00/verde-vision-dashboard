@@ -90,8 +90,14 @@ try {
 }
 const body = swift.slice(start, endMarker === -1 ? undefined : endMarker) + "\n" + furniture;
 
-const allChunks = body.split(/PlantItem\(\s*\n/).slice(1);
+const pieces = body.split(/PlantItem\(\s*\n/);
+const allChunks = pieces.slice(1);
 if (allChunks.length === 0) throw new Error("No PlantItem entries parsed");
+// What's written just above each entry: the comment lines that end the piece
+// before it. They belong to the entry below them, not the one above.
+const above = new Map(
+  allChunks.map((chunk, i) => [chunk, pieces[i].match(/(?:[ \t]*\/\/[^\n]*\n)*[ \t]*$/)[0]]),
+);
 
 // Hardscape surfaces (turf, paver styles) come from a factory whose name is
 // an expression, not a literal — they bill per sq ft, not per container, so
@@ -150,7 +156,17 @@ const plants = chunks.map((chunk) => {
 
   // Furniture states its footprint in a generated comment just above the
   // entry ("footprint-cm: 200 x 75"); plan symbols draw it as that rectangle.
-  const footprint = chunk.match(/footprint-cm:\s*([\d.]+)\s*x\s*([\d.]+)/);
+  const footprint = above.get(chunk).match(/footprint-cm:\s*([\d.]+)\s*x\s*([\d.]+)/);
+  if (category === "Furniture") {
+    // A piece with no footprint, or one that isn't as wide as it says it is,
+    // draws as the wrong thing on every plan: stop instead.
+    if (!footprint) throw new Error(`${name}: no "footprint-cm: W x D" line above its entry`);
+    const widthFt = Number(chunk.match(/matureWidthFt:\s*([\d.]+)/)?.[1]);
+    const longFt = Math.max(Number(footprint[1]), Number(footprint[2])) / 30.48;
+    if (!(Math.abs(widthFt - longFt) < 0.15)) {
+      throw new Error(`${name}: matureWidthFt ${widthFt} isn't its footprint's longer side (${longFt.toFixed(1)} ft)`);
+    }
+  }
 
   return {
     key: plantKey(name),

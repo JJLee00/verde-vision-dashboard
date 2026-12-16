@@ -118,7 +118,14 @@ export function PlantLayer({
       ctx.save();
       if (m.plant === ghost) ctx.globalAlpha *= 0.5;
       ctx.beginPath();
-      for (let k = 0; k <= 64; k++) {
+      // Furniture's outline is its own shape, long and thin as often as not:
+      // a circle round it would blank the photo either side of a bench.
+      const outline = m.kind === "furniture" ? m.symbol.polys?.[0] : undefined;
+      outline?.forEach(([px, py], k) => {
+        const [c, s] = [Math.cos(m.rot) * m.R, Math.sin(m.rot) * m.R];
+        ctx[k ? "lineTo" : "moveTo"](m.x + px * c - py * s, m.y + px * s + py * c);
+      });
+      for (let k = 0; !outline && k <= 64; k++) {
         const a = (k / 64) * Math.PI * 2;
         const r = m.R * (m.symbol.edge === "poly" ? 1 : edgeRadius(m.symbol, a - m.rot));
         const X = m.x + Math.cos(a) * r;

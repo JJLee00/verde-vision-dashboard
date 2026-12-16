@@ -16,7 +16,7 @@ import { CT_FINGERS } from "../bodies/chaste";
 
 export type { GLPlant } from "./shrubs";
 export type { GLYard } from "./yard";
-export { GL_MODELS } from "./shrubs";
+export { drawable, GL_MODELS } from "./shrubs";
 
 /** The canvas camera, as `updateCam` leaves it: scene feet, CSS pixels. */
 export type GLView = {
