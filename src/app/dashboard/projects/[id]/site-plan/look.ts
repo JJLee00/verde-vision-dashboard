@@ -9,7 +9,7 @@ import type { ViewLook } from "@/lib/viewer/light/layer";
 /** The themes there are, in the picker's order. The first is the one a
  *  browser starts with. Each one's picture is the sample yard in it. */
 export const LOOKS: { id: ViewLook; name: string; line: string; picture: string }[] = [
-  { id: "light", name: "Late light", line: "Low sun, long shadows", picture: "/looks/light.webp" },
+  { id: "light", name: "Natural", line: "Low sun, long shadows", picture: "/looks/light.webp" },
   { id: "pencil", name: "Pencil", line: "Colored pencil on paper", picture: "/looks/pencil.webp" },
   { id: "desert", name: "Painted desert", line: "Flat color, sharp shade", picture: "/looks/desert.webp" },
 ];

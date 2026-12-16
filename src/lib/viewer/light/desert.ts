@@ -14,7 +14,7 @@ import { addPlainRoof, type Building } from "./house";
 import { M, Mesh } from "./mesh";
 import { rgb } from "./pencil-plant";
 import { buildingAt, spreads, STANDS } from "./rise";
-import { HEAD, MASK, SHADOW } from "./shaders";
+import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
 import { fill, type XZ } from "./shape";
 import { GROUND_Y, PHOTOS, type LitYard } from "./yard";
 
@@ -192,14 +192,14 @@ void main(){
 /** The field, the yard on it, its plants. */
 export const DESERT_OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vU; uniform sampler2D uT,uP,uPlain; uniform float uK,uMix; uniform vec3 uSharp; out vec4 o;
+in vec2 vU; uniform sampler2D uT,uP,uPlain; uniform float uK,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}
 vec4 crisp(sampler2D s){
   vec4 c=texture(s,vU); if(uSharp.z<=0.) return c;
   vec4 a=texture(s,vU+vec2(uSharp.x,0.)),b=texture(s,vU-vec2(uSharp.x,0.)),d=texture(s,vU+vec2(0.,uSharp.y)),e=texture(s,vU-vec2(0.,uSharp.y));
   return clamp(c+(c-(a+b+d+e)*.25)*uSharp.z,min(c,min(min(a,b),min(d,e))),max(c,max(max(a,b),max(d,e))));
 }
 void main(){
-  vec4 t=crisp(uT)/uK,p=crisp(uP)/uK; vec3 c=${rgb(FIELD)}*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
+  float q=aloud(vU); vec4 t=crisp(uT)/uK*q,p=crisp(uP)/uK*q; vec3 c=${rgb(FIELD)}*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
   if(uMix<1.) c=mix(texture(uPlain,vU).rgb,c,uMix);
   o=vec4(c+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.,1.);
 }`;

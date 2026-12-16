@@ -209,7 +209,9 @@ export function InventoryBar({
   return (
     <div
       ref={box}
-      className={look === "desert" ? "vv-foot" : "pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center"}
+      // Another one, not the same one moved: it would slide in from the edge.
+      key={look === "desert" ? "foot" : "middle"}
+      className={look === "desert" ? "vv-foot" : "vv-middle pointer-events-auto absolute bottom-3 z-20 flex -translate-x-1/2 flex-col items-center"}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >

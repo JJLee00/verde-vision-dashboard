@@ -13,7 +13,7 @@ import { roofEdges, wallTop, type Building } from "./house";
 import { add, mul, type V3 } from "./mesh";
 import { PAPER, rgb } from "./pencil-plant";
 import { buildingAt, COPING_AT, ROOF_AFTER, TILES_AFTER, TILES_UP, WALLS_FOR } from "./rise";
-import { HEAD, MASK, SHADOW } from "./shaders";
+import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
 import type { XZ } from "./shape";
 import type { LitYard } from "./yard";
 
@@ -284,7 +284,7 @@ export const PENCIL_OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D; precision highp sampler3D;
 in vec2 vU; uniform sampler3D uNz; uniform sampler2D uT,uP,uPlain;
 float vn(vec3 p){ vec3 i=floor(p), f=p-i; f=f*f*(3.-2.*f); return textureLod(uNz,(i+f+.5)/32.,0.).r; }
- uniform float uK,uMix; uniform vec2 uRes; uniform vec3 uSharp; uniform float uPx; out vec4 o;
+ uniform float uK,uMix; uniform vec2 uRes; uniform vec3 uSharp; uniform float uPx; out vec4 o;${HUSH}
 const vec3 PAPER=${rgb(PAPER)};
 vec4 crisp(sampler2D s){
   vec4 c=texture(s,vU); if(uSharp.z<=0.) return c;
@@ -292,7 +292,7 @@ vec4 crisp(sampler2D s){
   return clamp(c+(c-(a+b+d+e)*.25)*uSharp.z,min(c,min(min(a,b),min(d,e))),max(c,max(max(a,b),max(d,e))));
 }
 void main(){
-  vec4 t=crisp(uT)/uK,p=crisp(uP)/uK; vec2 px=vU*uRes; vec3 c=PAPER;
+  vec4 t=crisp(uT)/uK,p=crisp(uP)/uK; vec2 px=vU*uRes; vec3 c=PAPER; float q=aloud(vU); t*=q; p*=q;
   c=c*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
   // the sheet itself: uneven, and faintly fibrous
   vec2 s=px/uPx; float cloud=vn(vec3(s/420.,1.))*.6+vn(vec3(s/170.,5.))*.4,fibre=vn(vec3(s.x/26.,s.y/3.2,9.))*.6+vn(vec3(s.x/5.,s.y/2.1,2.))*.4;

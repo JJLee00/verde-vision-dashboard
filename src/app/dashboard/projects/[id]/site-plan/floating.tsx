@@ -1,32 +1,58 @@
 "use client";
 
-// The 3D view with no panels round it, for a theme that's one picture from
-// edge to edge: the project's name and whatever's picked at the top left,
-// the list and its total at the top right, each straight on the yard. The
-// yard fades out behind the words, so they can be read over any of it.
+// The 3D view with no panels round it, one picture from edge to edge: the
+// project's name and whatever's picked at the top left, the list and its
+// total at the top right, each straight on the yard. The view's told where
+// the words are and fades the yard out behind them (`quiet`), so they're
+// read on the theme's own paper wherever the yard's been moved to.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CameraHandle } from "@/lib/viewer/LivingBlueprint";
 
 /** The canvas past the part the view is framed in (LivingBlueprint's `beyond`). */
 export type Beyond = { top: number; right: number };
 
-const WIDE = "(min-width:1120px) and (min-height:620px)";
-const hear = (f: () => void) => {
-  const q = matchMedia(WIDE);
-  q.addEventListener("change", f);
-  return () => q.removeEventListener("change", f);
+/** Whether the window's as big as this: false till the page is up. */
+const roomFor = (size: string) => {
+  const hear = (f: () => void) => {
+    const q = matchMedia(size);
+    q.addEventListener("change", f);
+    return () => q.removeEventListener("change", f);
+  };
+  return () => useSyncExternalStore(hear, () => matchMedia(size).matches, () => false);
 };
-/** Whether the window has room for words beside the yard. */
-export const useWide = () => useSyncExternalStore(hear, () => matchMedia(WIDE).matches, () => false);
+/** Room for words beside the yard. */
+export const useWide = roomFor("(min-width:1120px) and (min-height:620px)");
+/** Room for them beside the bar too, when it isn't the whole page wide. */
+export const useWider = roomFor("(min-width:1440px)");
 
-/** The same value, `ms` behind. */
-export function useLate<T>(value: T, ms: number): T {
-  const [late, setLate] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setLate(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return ms ? late : value;
+/* Whether the list's folded away, down to its total. It's this browser's own
+   choice, like the theme, and it stays. */
+const STORE = "vv.design-list.v1";
+const heard = new Set<() => void>();
+let folded: boolean | null = null;
+const isFolded = () => {
+  if (folded == null) {
+    folded = false;
+    try {
+      folded = localStorage.getItem(STORE) === "folded";
+    } catch {}
+  }
+  return folded;
+};
+const listen = (f: () => void) => {
+  heard.add(f);
+  return () => void heard.delete(f);
+};
+const fold = (to: boolean) => {
+  folded = to;
+  try {
+    localStorage.setItem(STORE, to ? "folded" : "open");
+  } catch {}
+  heard.forEach((f) => f());
+};
+export function useFolded(): [boolean, (to: boolean) => void] {
+  return [useSyncExternalStore(listen, isFolded, () => false), fold];
 }
 
 /** How much of the page is above the 3D view's own box, and to its right. */
@@ -78,15 +104,30 @@ export function Scroller({ children, className = "" }: { children: React.ReactNo
   );
 }
 
+/** What folds away to nothing; `grows` for what takes all the room there is,
+ *  and scrolls past that. */
+export function Folding({ folded, grows = false, children }: { folded: boolean; grows?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="vv-folds" data-grows={grows || undefined} data-folded={folded || undefined} inert={folded}>
+      {grows ? <Scroller>{children}</Scroller> : <div>{children}</div>}
+    </div>
+  );
+}
+
+/** Past any edge of the page. */
+const OFF = 4000;
+
 export function Floating({
   top,
   foot,
   name,
   onLeave,
-  tabs,
+  theme,
   place,
   picked,
   saving,
+  hint,
+  view,
   children,
 }: {
   /** How far the page's top is above this one's box. */
@@ -95,34 +136,69 @@ export function Floating({
   foot: number;
   name: string;
   onLeave: () => void;
-  tabs: React.ReactNode;
+  /** The button that changes the theme. */
+  theme: React.ReactNode;
   place: React.ReactNode;
   /** The house or the surface being worked on. */
   picked: React.ReactNode;
   saving: React.ReactNode;
+  /** What can be done in the view, at its bottom left. */
+  hint: React.ReactNode;
+  view: React.RefObject<CameraHandle | null>;
   /** The list. */
   children: React.ReactNode;
 }) {
+  const left = useRef<HTMLDivElement>(null);
+  const right = useRef<HTMLDivElement>(null);
+  const low = useRef<HTMLParagraphElement>(null);
+  const hinted = hint != null;
+  useEffect(() => {
+    const at = view.current;
+    const say = () => {
+      const [a, b, c] = [left, right, low].map((r) => r.current?.getBoundingClientRect());
+      // Each runs on to the page's own edges: nothing shows between.
+      view.current?.quiet([
+        a ? [-OFF, -OFF, a.right, a.bottom] : null,
+        b ? [b.left, -OFF, OFF, b.bottom] : null,
+        c ? [-OFF, c.top, c.right, OFF] : null,
+      ]);
+    };
+    say();
+    const ro = new ResizeObserver(say);
+    for (const r of [left, right, low]) if (r.current) ro.observe(r.current);
+    const page = left.current?.closest(".vv-page");
+    if (page) ro.observe(page);
+    return () => {
+      ro.disconnect();
+      at?.quiet([null, null, null]);
+    };
+  }, [view, top, foot, hinted]);
+
   const reach = { top: 20 - top, maxHeight: `calc(100% + ${top - foot - 28}px)` };
   // Two lines of a usual name; a long one is set smaller, to stay near that.
-  const size = name.length > 44 ? 22 : name.length > 26 ? 28 : 36;
+  const size = name.length > 44 ? 0.62 : name.length > 26 ? 0.8 : 1;
   return (
     <>
-      <div className="vv-float vv-float-left" style={reach}>
+      <div ref={left} className="vv-float vv-float-left" style={reach}>
         <button type="button" onClick={onLeave} className="self-start text-[13px] font-semibold text-muted transition hover:text-ink">
           ← Project
         </button>
-        <h1 title={name} style={{ fontSize: size }}>
+        <h1 title={name} style={{ "--size": size } as React.CSSProperties}>
           {name}
         </h1>
-        <div className="-ml-2 mt-2">{tabs}</div>
-        <div className="mt-2">{place}</div>
+        <div className="mt-1.5">{place}</div>
+        <div className="vv-theme mt-3">{theme}</div>
         {picked && <Scroller className="vv-picked mt-4">{picked}</Scroller>}
       </div>
-      <div className="vv-float vv-float-right" style={reach}>
+      <div ref={right} className="vv-float vv-float-right" style={reach}>
         <div className="vv-saving">{saving}</div>
         <aside aria-label="In this design">{children}</aside>
       </div>
+      {hinted && (
+        <p ref={low} className="vv-float vv-float-low" style={{ bottom: foot + 12 }}>
+          {hint}
+        </p>
+      )}
     </>
   );
 }

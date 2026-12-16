@@ -26,6 +26,11 @@ export const MASK = `uniform sampler2D uMask; uniform vec4 uBox;
 vec2 dug(vec2 p){ vec2 q=(p-uBox.xy)*uBox.zw; return q.x<0.||q.y<0.||q.x>1.||q.y>1.?vec2(0.):textureLod(uMask,q,0.).rg; }
 `;
 
+/** How many boxes of words there can be, and how far round each the yard
+ *  takes to come back, in CSS pixels. */
+export const HUSHED = 4;
+const HUSH_SOFT = 104;
+
 export const QUAD = `#version 300 es
 out vec2 vU;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
@@ -243,11 +248,26 @@ export const BLUR_FS = `#version 300 es
 precision highp float; precision highp sampler2D; in vec2 vU; uniform sampler2D uT; uniform vec2 uPx; out vec4 o;
 void main(){ vec4 s=vec4(0.); float w=0.; for(int i=-9;i<=9;i++){ float k=exp(-float(i*i)/32.); s+=textureLod(uT,vU+uPx*float(i),0.)*k; w+=k; } o=s/w; }`;
 
+/** How much of the yard there is at a spot: none behind the words on it
+ *  (\`quiet\` in layer.ts), so a look's own page is what they stand on. Each
+ *  of \`uHush\` is a box in CSS pixels, from the top left. */
+export const HUSH = `
+uniform vec4 uHush[${HUSHED}]; uniform float uHushK[${HUSHED}]; uniform vec2 uPage;
+float aloud(vec2 u){
+  vec2 p=vec2(u.x,1.-u.y)*uPage; float k=1.;
+  for(int i=0;i<${HUSHED};i++){
+    if(uHushK[i]<=0.) continue;
+    vec2 d=max(max(uHush[i].xy-p,p-uHush[i].zw),0.);
+    k*=1.-uHushK[i]*(1.-smoothstep(0.,${HUSH_SOFT}.,length(d)));
+  }
+  return k;
+}`;
+
 /** The picture as it's shown: its light graded, the plants laid over in
  *  their own colours, and `uMix` of it over today's drawing. */
 export const OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;
+in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}
 // A picture with fewer pixels than the screen, its edges drawn up again:
 // never past its neighbours, so nothing rings.
 vec4 crisp(sampler2D s){
@@ -273,7 +293,7 @@ void main(){
   x=pow(x,vec3(1.36)); float l=lum(x); x=agxo(l+(x-l)*1.30);
   // shade leans violet, light leans gold
   l=lum(x); x+=vec3(.014,-.004,.040)*(1.-smoothstep(.05,.55,l)); x*=mix(vec3(1.),vec3(1.025,1.0,.955),smoothstep(.45,.95,l));
-  x=mix(paper,x,clamp(t.a,0.,1.))*(1.-pl.a)+pl.rgb; x*=1.-.20*smoothstep(.55,1.15,d);
+  float k=aloud(vU); x=mix(paper,x,clamp(t.a,0.,1.)*k)*(1.-pl.a*k)+pl.rgb*k; x*=1.-.20*smoothstep(.55,1.15,d);
   if(uMix<1.) x=mix(texture(uPlain,vU).rgb,x,uMix);
   o=vec4(x+gr/190.,1.);
 }`;

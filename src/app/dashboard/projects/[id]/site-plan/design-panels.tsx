@@ -20,7 +20,7 @@ import { PEBBLES } from "./pool-art";
 import type { PlanPlant, PlanSurface, XZ } from "@/lib/site-plan/plan";
 import { useState } from "react";
 import { SurfaceSwatch } from "./drawing";
-import { Scroller } from "./floating";
+import { Folding, useFolded } from "./floating";
 import { BackIcon, CheckIcon, CopyIcon, SizeIcon, SwapIcon, TrashIcon, TurnIcon } from "./icons";
 import type { Tool } from "./sheet";
 
@@ -297,6 +297,7 @@ export function Schedule({
   /** Under the total. */
   children?: React.ReactNode;
 }) {
+  const [away, fold] = useFolded();
   const rows = scheduleOf(plants);
   const total = designTotal(plants, surfaces, prices, poolCover, pools);
   const poolRows = pools.map((p) => ({ pool: p, lines: deskPoolLines(p, prices) }));
@@ -424,6 +425,25 @@ export function Schedule({
         </ul>
   );
 
+  const notes = (
+    <>
+      {unpriced && (
+        <p className={`${side} pt-1 text-[11px] leading-relaxed text-faint`}>
+          A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices and Hardscape
+          Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
+        </p>
+      )}
+      {others > 0 && (
+        <p className={`${side} pt-1 text-xs text-muted`}>
+          {others === 1 ? "1 item" : `${others} items`} placed on the headset aren&apos;t in the catalog — shown, not
+          counted.
+        </p>
+      )}
+    </>
+  );
+  const empty = rows.length === 0 && surfaces.length === 0 && pools.length === 0;
+  const folded = away && !empty;
+
   return (
     <div className={floating ? "flex min-h-0 flex-col" : "pb-3"}>
       {!floating && (
@@ -431,22 +451,29 @@ export function Schedule({
           <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">In this design</p>
         </div>
       )}
-      {rows.length === 0 && surfaces.length === 0 && pools.length === 0 ? (
+      {empty ? (
         <p className={`${side} text-sm text-muted`}>
           {floating
             ? "Nothing placed yet. Pick a plant below and click the ground to place it."
             : "Nothing placed yet. Pick a plant on the left and click the plan to place it."}
         </p>
       ) : floating ? (
-        <Scroller>{list}</Scroller>
+        <>
+          <button type="button" className="vv-fold" aria-expanded={!folded} onClick={() => fold(!folded)}>
+            <span>In this design</span>
+            <span>
+              {folded ? "Show list" : "Hide list"}
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d={folded ? "M2 3.5 5 6.5 8 3.5" : "M2 6.5 5 3.5 8 6.5"} />
+              </svg>
+            </span>
+          </button>
+          <Folding folded={folded} grows>
+            {list}
+          </Folding>
+        </>
       ) : (
         list
-      )}
-      {others > 0 && (
-        <p className={`${side} pt-2 text-xs text-muted`}>
-          {others === 1 ? "1 item" : `${others} items`} placed on the headset aren&apos;t in the catalog — shown, not
-          counted.
-        </p>
       )}
       <div className={`vv-total ${floating ? "" : "mx-4"} mt-3 flex items-baseline justify-between border-t border-rule pt-3`}>
         <span className="text-sm font-semibold">Materials</span>
@@ -454,13 +481,14 @@ export function Schedule({
           {money(total)}
         </span>
       </div>
-      {unpriced && (
-        <p className={`${side} pt-1 text-[11px] leading-relaxed text-faint`}>
-          A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices and Hardscape
-          Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
-        </p>
+      {floating ? (
+        <Folding folded={folded}>
+          {notes}
+          {children}
+        </Folding>
+      ) : (
+        notes
       )}
-      {children}
     </div>
   );
 }

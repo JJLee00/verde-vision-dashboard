@@ -1,3 +1,6 @@
+/* In the middle of the page, which runs on `--past` this box where the view does. */
+.vv-middle{left:calc(50% + var(--past,0px)/2); transition:left .45s cubic-bezier(.4,0,.2,1)}
+@media (prefers-reduced-motion:reduce){.vv-middle{transition:none}}
 .vv-tools {
   display:flex; align-items:center; gap:5px;
   padding:8px; border-radius:20px;
@@ -80,6 +83,10 @@
 @media (prefers-reduced-motion:reduce){.vv-tools.vv-desert{animation:none}.vv-tools.vv-desert>button.vv-slot{transition:none}}
 
 /* ── The 3D view's themes (look-picker.tsx) ── */
-.vv-looks{animation:vv-looks .16s ease-out; transform-origin:50% 0}
+.vv-looks{animation:vv-looks .16s ease-out; transform-origin:40px 0}
 @keyframes vv-looks{from{opacity:0;transform:translateY(-5px) scale(.985)}}
 @media (prefers-reduced-motion:reduce){.vv-looks{animation:none}}
+/* It stops above the bar and scrolls, and is over anything it meets. */
+.vv-looks{max-height:calc(100dvh - 390px)}
+@media (max-height:780px){.vv-looks-picture{height:60px}}
+.vv-float-left:has(.vv-looks){z-index:21}

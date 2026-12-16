@@ -60,9 +60,14 @@ const STYLES: Record<Styled, Style> = {
   },
 };
 
+export type Quiet = { box: [x0: number, y0: number, x1: number, y1: number]; k: number };
+
 export type LightLayer = GLLayer & {
   /** Which look it has. Another one is got ready first, then shown. */
   look(l: ViewLook): void;
+  /** Where words stand on the view, in its CSS pixels: the yard fades out
+   *  there, `k` of the way. At most four. */
+  quiet(boxes: Quiet[]): void;
   /** What stands on the yard. Only what changed is built again. */
   set(source: YardSource, looks: HouseLooks | null | undefined): void;
   /** The view is as it was last drawn: a moment more on the picture. False
@@ -350,6 +355,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let seenKey = "";
   /** Layers on the still picture so far. */
   let n = 0;
+  /** The boxes the yard keeps quiet in, how much in each, and whether that's
+   *  still to be shown. */
+  const hushed = { boxes: new Float32Array(4 * GLSL.HUSHED), k: new Float32Array(GLSL.HUSHED), due: false };
   let fade = 0;
   let fadeFrom = 0;
   let source: YardSource | null = null;
@@ -1191,6 +1199,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       if (T.quick) blit(T.plants, T.fPl, T.w, T.h);
       gl.disable(gl.DEPTH_TEST);
     };
+    /** Where the yard keeps quiet, for the last step. */
+    const hush = (u: Progs["out"]["u"]) => {
+      gl.uniform4fv(u.uHush, hushed.boxes);
+      gl.uniform1fv(u.uHushK, hushed.k);
+      gl.uniform2f(u.uPage, now!.view.W, now!.view.H);
+      hushed.due = false;
+    };
     /** Another look's own page, with the yard on it. */
     const showStyled = (pen: Progs, T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
       const { view } = now!;
@@ -1203,6 +1218,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       bind(pen.out, "uPlain", 3, amount < 1 ? (plain?.t ?? t) : t);
       gl.uniform1f(u.uK, k);
       gl.uniform1f(u.uMix, amount);
+      hush(u);
       if (u.uPx) gl.uniform1f(u.uPx, W / view.W);
       if (u.uRes) gl.uniform2f(u.uRes, W, H);
       gl.uniform3f(u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
@@ -1243,6 +1259,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1f(P.out.u.uK, k);
       gl.uniform1f(P.out.u.uAsp, W / H);
       gl.uniform1f(P.out.u.uMix, amount);
+      hush(P.out.u);
       gl.uniform3f(P.out.u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
       quad();
     };
@@ -1550,6 +1567,14 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       look = l;
       if (l !== shown && isReady(l)) putUp();
     },
+    quiet(boxes) {
+      boxes.slice(0, GLSL.HUSHED).forEach(({ box, k }, i) => {
+        if (hushed.k[i] === Math.fround(k) && box.every((v, j) => hushed.boxes[i * 4 + j] === Math.fround(v))) return;
+        hushed.boxes.set(box, i * 4);
+        hushed.k[i] = k;
+        hushed.due = true;
+      });
+    },
     rise(t) {
       risen = t < RISEN ? t : STILL;
     },
@@ -1623,6 +1648,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         // At rest, with another look on its way: this picture's kept as it
         // is until then.
         gettingReady();
+        return true;
+      }
+      if (resting && hushed.due) {
+        // The same picture, with more or less of it under the words.
+        stage!.showFull(1);
         return true;
       }
       if (resting) {

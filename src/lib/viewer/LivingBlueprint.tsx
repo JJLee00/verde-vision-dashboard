@@ -58,7 +58,7 @@ import { type BoulderPlant, growBoulder } from "./bodies/boulder";
 import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CREASES, AZR_FLECKS, azrFleckFace, azrFleckSize, azrFleckLight, type AzRock, growAzRock } from "./bodies/azBoulder";
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
 import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
-import { createViewLayer, isLight, type ViewLook } from "./light/layer";
+import { createViewLayer, isLight, type Quiet, type ViewLook } from "./light/layer";
 import { FT } from "./light/yard";
 import { cornersOf, houseAt, housesOf, openingAt, type House, type HouseSpot } from "./light/pick";
 import { fitOpening, type OpeningKind } from "@/lib/house/look";
@@ -163,9 +163,10 @@ export type LivingBlueprintProps = {
    *  framed in, at its top and its right, under whatever floats there. The
    *  framing is the same with it and without. */
   beyond?: { top: number; right: number };
-  /** Pixels the 3D view's middle sits above the frame's, where something
-   *  covers its foot. Flat, it's the frame's own, to line up with a sheet. */
-  raise?: number;
+  /** How far the 3D view's middle is from the frame's, in pixels right and
+   *  up, where something covers part of it. Flat, it's the frame's own, to
+   *  line up with a sheet. */
+  shift?: [x: number, y: number];
 
   // ── Editing ──
   // Supplied by the design editor that wraps this component. The viewer
@@ -211,7 +212,11 @@ export type CameraHandle = {
    *  the middle holding its size, and says which spot that ends on — for
    *  the 2D sheet to take up. Null before the view has a size. */
   flatten(north: [number, number]): Omit<CameraSpot, "north"> | null;
+  /** Where words stand on the view, on the page: a lit yard fades out
+   *  behind them. Each keeps its place in the list, null while it's gone. */
+  quiet(boxes: (Box | null)[]): void;
 };
+type Box = [x0: number, y0: number, x1: number, y1: number];
 
 /**
  * Designing in 3D. A click on the ground plants `placing` there, ghosted
@@ -268,7 +273,7 @@ export function LivingBlueprint({
   look = "light",
   onLit,
   beyond,
-  raise = 0,
+  shift,
   editing = false,
   selectedId = null,
   selectedIds,
@@ -345,7 +350,19 @@ export function LivingBlueprint({
     holdRef.current = hold;
   }, [hold]);
   const flattenRef = useRef<CameraHandle["flatten"] | null>(null);
-  useImperativeHandle(cameraRef, () => ({ flatten: (north) => flattenRef.current?.(north) ?? null }), []);
+  // The boxes words stand in, and how far the yard's gone from each so far.
+  const quietRef = useRef<{ to: (Box | null)[]; now: Quiet[] }>({ to: [], now: [] });
+  useImperativeHandle(
+    cameraRef,
+    () => ({
+      flatten: (north) => flattenRef.current?.(north) ?? null,
+      quiet: (boxes) => {
+        const r = wrapRef.current?.getBoundingClientRect();
+        if (r) quietRef.current.to = boxes.map((b) => b && [b[0] - r.left, b[1] - r.top, b[2] - r.left, b[3] - r.top]);
+      },
+    }),
+    []
+  );
   useEffect(() => {
     designerRef.current = designer;
   }, [designer]);
@@ -375,7 +392,8 @@ export function LivingBlueprint({
   const glRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef(renderer);
   const lookRef = useRef(look);
-  const beyondRef = useRef({ top: 0, right: 0, raise: 0 });
+  const beyondRef = useRef({ top: 0, right: 0 });
+  const shiftRef = useRef({ to: shift ?? [0, 0], now: shift ?? [0, 0] });
   const onLitRef = useRef(onLit);
   const litSaidRef = useRef<boolean | null>(null);
   useEffect(() => {
@@ -385,8 +403,12 @@ export function LivingBlueprint({
   const [past, over] = [beyond?.right ?? 0, beyond?.top ?? 0];
   // With the canvas's new size, not after it.
   useLayoutEffect(() => {
-    beyondRef.current = { top: over, right: past, raise };
-  }, [over, past, raise]);
+    beyondRef.current = { top: over, right: past };
+  }, [over, past]);
+  const [aside, raise] = shift ?? [0, 0];
+  useEffect(() => {
+    shiftRef.current.to = [aside, raise];
+  }, [aside, raise]);
   useEffect(() => {
     rendererRef.current = renderer;
   }, [renderer]);
@@ -541,8 +563,10 @@ export function LivingBlueprint({
     /** Where the middle of the view is, and half its height: all of the
      *  canvas's but for what's `beyond`. */
     const middle = (): [x: number, y: number, half: number] => {
-      const { top, right, raise } = beyondRef.current;
-      return [(W - right) / 2, (H + top) / 2 - raise * (1 - cur.planT), (H - top) / 2];
+      const { top, right } = beyondRef.current;
+      const [x, y] = shiftRef.current.now;
+      const k = 1 - cur.planT;
+      return [(W - right) / 2 + x * k, (H + top) / 2 - y * k, (H - top) / 2];
     };
     let [mx, my, half] = [0, 0, 0];
     /** The screen's pixels per CSS pixel, up to 2. */
@@ -6976,7 +7000,7 @@ export function LivingBlueprint({
       const wg = wallGhostRef.current;
       return [
         cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
-        W, H, mid.top, mid.right, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
+        W, H, mid.top, mid.right, ...shiftRef.current.now, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
         designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
         rendererRef.current, glLayerRef.current?.layer?.materialRevision,
@@ -7029,6 +7053,16 @@ export function LivingBlueprint({
         cur[k] += (tgt[k] - cur[k]) * K;
         if (Math.abs(tgt[k] - cur[k]) < 0.0005) cur[k] = tgt[k];
       }
+      const sh = shiftRef.current;
+      sh.now = sh.now.map((v, i) => (reducedMotion || Math.abs(sh.to[i] - v) < 0.3 ? sh.to[i] : v + (sh.to[i] - v) * 0.13)) as [number, number];
+      const quiet = quietRef.current;
+      quiet.to.forEach((to, i) => {
+        const q = (quiet.now[i] ??= { box: [0, 0, 0, 0], k: 0 });
+        if (to) q.box = q.k && !reducedMotion ? (q.box.map((v, j) => (Math.abs(to[j] - v) < 0.5 ? to[j] : v + (to[j] - v) * 0.22)) as Box) : to;
+        q.k = reducedMotion || Math.abs((to ? 1 : 0) - q.k) < 0.01 ? (to ? 1 : 0) : q.k + ((to ? 1 : 0) - q.k) * 0.12;
+      });
+      const lit = glLayerRef.current?.layer;
+      if (isLight(lit)) lit.quiet(quiet.now);
       const showing = shownNow();
       const now = performance.now();
       if (W > 0 && H > 0 && showing !== drawn) {
