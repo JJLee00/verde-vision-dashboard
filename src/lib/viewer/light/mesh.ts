@@ -61,10 +61,8 @@ export const M = {
   /** A roof in one colour, for a look that has no tiles. */
   plain: 4,
   wood: 5,
-  /** The block a yard stands on in one (desert.ts): its top, its cut sides,
-   *  and what it stands on. */
-  block: 6,
-  cut: 7,
+  /** A painted ground (desert.ts), and what it lies on. */
+  paint: 6,
   field: 8,
   metal: 9,
   pool: 10,

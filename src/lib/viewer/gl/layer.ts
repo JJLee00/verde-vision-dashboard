@@ -27,6 +27,8 @@ export type GLView = {
   focal: number;
   W: number;
   H: number;
+  /** Where what it looks at is on the canvas, when that isn't its middle. */
+  mid?: [number, number];
 };
 
 /** One part of the picture, for a renderer that puts it together itself
@@ -1445,7 +1447,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     },
     draw(view, yard, list, bodyA, part, hurried = 0) {
       if (lost || gl.isContextLost()) return false;
-      const { rt, up, fw, focal, W, H } = view;
+      const { rt, up, fw, focal, W, H, mid: [mx, my] = [W / 2, H / 2] } = view;
       // Moved for a plant that's drawn smaller than it's built (see `sizeTo`).
       const eye = view.eye.slice();
       const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -1453,14 +1455,14 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       const P = (x: number, y: number, z: number): [number, number] => {
         const d = [x - eye[0], y - eye[1], z - eye[2]];
         const zc = Math.max(dot(d, fw), 1);
-        return [W / 2 + (dot(d, rt) * focal) / zc, H / 2 - (dot(d, up) * focal) / zc];
+        return [mx + (dot(d, rt) * focal) / zc, my - (dot(d, up) * focal) / zc];
       };
       /** P as the canvas has it, with depth: for parts that change with
        *  the camera (see `Frame`). */
       const P3 = (x: number, y: number, z: number): [number, number, number] => {
         const d = [x - eye[0], y - eye[1], z - eye[2]];
         const zc = Math.max(dot(d, fw), 1);
-        return [W / 2 + (dot(d, rt) * focal) / zc, H / 2 - (dot(d, up) * focal) / zc, zc];
+        return [mx + (dot(d, rt) * focal) / zc, my - (dot(d, up) * focal) / zc, zc];
       };
       /** The canvas's local map at a point: pixels per foot along x, y and
        *  z, as the shaders' mat3x2 takes it. */
@@ -1493,6 +1495,9 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
         [A * fw[0], A * fw[1], A * fw[2], -A * dot(fw, eye) + B],
         [fw[0], fw[1], fw[2], -dot(fw, eye)],
       ];
+      const [ax, ay] = [(2 * mx) / W - 1, 1 - (2 * my) / H];
+      rows[0] = rows[0].map((v, i) => v + ax * rows[3][i]);
+      rows[1] = rows[1].map((v, i) => v + ay * rows[3][i]);
       for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) M[c * 4 + r] = rows[r][c];
 
       gl.viewport(0, 0, cv.width, cv.height);

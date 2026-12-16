@@ -46,7 +46,7 @@
 
 /* ── Painted desert (desert-bar.tsx): an adobe wall along the whole foot of
    the view, with an arched niche for each slot ── */
-.vv-foot{position:absolute; z-index:20; left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; pointer-events:none}
+.vv-foot{position:absolute; z-index:20; left:0; right:calc(-1*var(--past,0px)); bottom:0; display:flex; flex-direction:column; align-items:center; pointer-events:none}
 .vv-foot>*{pointer-events:auto}
 .vv-tools.vv-desert {
   --wall:#c9432f; --deep:#98302f; --facet:#b53a30; --lit:#ffd05c; --chalk:#fffaf0;

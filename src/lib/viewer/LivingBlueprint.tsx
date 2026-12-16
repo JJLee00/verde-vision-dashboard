@@ -14,6 +14,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -158,6 +159,13 @@ export type LivingBlueprintProps = {
   look?: ViewLook;
   /** Told whether the yard's drawn lit: only then does it have looks. */
   onLit?: (lit: boolean) => void;
+  /** With embed: how much of the canvas runs on past the part the view is
+   *  framed in, at its top and its right, under whatever floats there. The
+   *  framing is the same with it and without. */
+  beyond?: { top: number; right: number };
+  /** Pixels the 3D view's middle sits above the frame's, where something
+   *  covers its foot. Flat, it's the frame's own, to line up with a sheet. */
+  raise?: number;
 
   // ── Editing ──
   // Supplied by the design editor that wraps this component. The viewer
@@ -259,6 +267,8 @@ export function LivingBlueprint({
   interactive = false,
   look = "light",
   onLit,
+  beyond,
+  raise = 0,
   editing = false,
   selectedId = null,
   selectedIds,
@@ -365,12 +375,18 @@ export function LivingBlueprint({
   const glRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef(renderer);
   const lookRef = useRef(look);
+  const beyondRef = useRef({ top: 0, right: 0, raise: 0 });
   const onLitRef = useRef(onLit);
   const litSaidRef = useRef<boolean | null>(null);
   useEffect(() => {
     lookRef.current = look;
     onLitRef.current = onLit;
   }, [look, onLit]);
+  const [past, over] = [beyond?.right ?? 0, beyond?.top ?? 0];
+  // With the canvas's new size, not after it.
+  useLayoutEffect(() => {
+    beyondRef.current = { top: over, right: past, raise };
+  }, [over, past, raise]);
   useEffect(() => {
     rendererRef.current = renderer;
   }, [renderer]);
@@ -522,6 +538,13 @@ export function LivingBlueprint({
 
     let W = 0;
     let H = 0;
+    /** Where the middle of the view is, and half its height: all of the
+     *  canvas's but for what's `beyond`. */
+    const middle = (): [x: number, y: number, half: number] => {
+      const { top, right, raise } = beyondRef.current;
+      return [(W - right) / 2, (H + top) / 2 - raise * (1 - cur.planT), (H - top) / 2];
+    };
+    let [mx, my, half] = [0, 0, 0];
     /** The screen's pixels per CSS pixel, up to 2. */
     let dpr = 1;
     /** Leaves drawn on the leafy shrubs: every one, or every 2nd while a
@@ -545,7 +568,10 @@ export function LivingBlueprint({
       W = r.width;
       H = r.height;
       sizeTo(dpr);
-      drawn = ""; // a resized canvas is blank: draw it again
+      // A resized canvas is blank: it's drawn again before that's seen.
+      if (!drawn) return;
+      draw(0);
+      drawn = shownNow();
     });
     ro.observe(wrap);
 
@@ -579,14 +605,15 @@ export function LivingBlueprint({
       fw = norm(sub(target, eye));
       rt = norm(cross(fw, [0, 1, 0]));
       up = cross(rt, fw);
-      focal = ((H / 2) / Math.tan(((cur.fov / 2) * Math.PI) / 180)) * cur.zoom;
+      [mx, my, half] = middle();
+      focal = (half / Math.tan(((cur.fov / 2) * Math.PI) / 180)) * cur.zoom;
     }
     const P = (x: number, y: number, z: number): [number, number, number] => {
       const d = sub([x, y, z], eye);
       const zc = Math.max(dot(d, fw), 1);
       return [
-        W / 2 + (dot(d, rt) * focal) / zc,
-        H / 2 - (dot(d, up) * focal) / zc,
+        mx + (dot(d, rt) * focal) / zc,
+        my - (dot(d, up) * focal) / zc,
         zc,
       ];
     };
@@ -595,8 +622,8 @@ export function LivingBlueprint({
      *  is what makes dragging feel like moving the ground rather than the
      *  camera — the spot under the cursor stays under the cursor. */
     const groundAt = (sx: number, sy: number): [number, number] | null => {
-      const u = (sx - W / 2) / focal;
-      const v = (sy - H / 2) / focal;
+      const u = (sx - mx) / focal;
+      const v = (sy - my) / focal;
       const dy = fw[1] + rt[1] * u - up[1] * v;
       if (dy > -1e-4) return null;
       const t = -eye[1] / dy;
@@ -609,8 +636,8 @@ export function LivingBlueprint({
     // Houses, for clicking on: they're solid in the lit view.
     const houses = housesOf(scene, scene.looks);
     const houseUnder = (sx: number, sy: number): HouseSpot | null => {
-      const u = (sx - W / 2) / focal;
-      const v = (sy - H / 2) / focal;
+      const u = (sx - mx) / focal;
+      const v = (sy - my) / focal;
       return houseAt(houses, eye, [0, 1, 2].map((i) => fw[i] + rt[i] * u - up[i] * v));
     };
     /** Whether a house stands between the eye and a spot. */
@@ -6205,7 +6232,7 @@ export function LivingBlueprint({
         }
       }
       if (isLight(gl)) gl.rise(growing ? risenBy(growth, clock) : Infinity);
-      const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H }, glYard, glPlants, arriving ? 1 : 1 - t);
+      const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t);
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
       const lit = glDrew && isLight(gl) && gl.lit;
       if (lit !== litSaidRef.current) {
@@ -6617,7 +6644,7 @@ export function LivingBlueprint({
       // still building itself is there at once.
       if (cam.tween && stateRef.current.mode === "3d" && cam.waiting == null) {
         for (const k of TWEENED) cur[k] = tgt[k] = cam.tween.to[k];
-        cur.zoom = tgt.zoom = (cam.tween.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / (H / 2);
+        cur.zoom = tgt.zoom = (cam.tween.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / middle()[2];
       }
       cam.tween = undefined;
       const skipped = growth.until !== Infinity && performance.now() < growth.until && growth.yard != null;
@@ -6901,7 +6928,7 @@ export function LivingBlueprint({
     // the middle now, which keeps its size.
     flattenRef.current = (north) => {
       if (H === 0) return null;
-      const hold = ((H / 2) * cur.zoom) / (Math.tan((cur.fov * Math.PI) / 360) * cur.dist);
+      const hold = (middle()[2] * cur.zoom) / (Math.tan((cur.fov * Math.PI) / 360) * cur.dist);
       const now: Tweened = { az: cur.az, el: cur.el, dist: cur.dist, fov: cur.fov, planT: cur.planT, panX: cur.panX, panZ: cur.panZ };
       const turn = (((facing(north) - cur.az) % 360) + 540) % 360 - 180;
       cam.tween = {
@@ -6937,6 +6964,24 @@ export function LivingBlueprint({
       render();
       snapping = false;
       thin = 1;
+    };
+    /** Everything the picture's made from, to tell when it has changed. */
+    const shownNow = () => {
+      const mid = beyondRef.current;
+      const st = stateRef.current;
+      const dr = dragRef.current;
+      const gh = ghostRef.current;
+      const hd = designerRef.current?.houses;
+      const sl = slideRef.current;
+      const wg = wallGhostRef.current;
+      return [
+        cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
+        W, H, mid.top, mid.right, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
+        dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
+        designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
+        rendererRef.current, glLayerRef.current?.layer?.materialRevision,
+        performance.now() < growth.until && cam.waiting == null ? performance.now() : 0,
+      ].join();
     };
     const frame = () => {
       if (embed && !interactive && !reducedMotion) {
@@ -6977,27 +7022,14 @@ export function LivingBlueprint({
         const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2;
         for (const k of TWEENED) cur[k] = tgt[k] = tw.from[k] + (tw.to[k] - tw.from[k]) * e;
         // The ground in the middle keeps its size as the angle changes.
-        cur.zoom = tgt.zoom = (tw.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / (H / 2);
+        cur.zoom = tgt.zoom = (tw.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / middle()[2];
         if (u >= 1) cam.tween = undefined;
       }
       for (const k of ["az", "el", "dist", "fov", "zoom", "planT", "growth", "panX", "panZ"] as const) {
         cur[k] += (tgt[k] - cur[k]) * K;
         if (Math.abs(tgt[k] - cur[k]) < 0.0005) cur[k] = tgt[k];
       }
-      const st = stateRef.current;
-      const dr = dragRef.current;
-      const gh = ghostRef.current;
-      const hd = designerRef.current?.houses;
-      const sl = slideRef.current;
-      const wg = wallGhostRef.current;
-      const showing = [
-        cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
-        W, H, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
-        dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
-        designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
-        rendererRef.current, glLayerRef.current?.layer?.materialRevision,
-        performance.now() < growth.until && cam.waiting == null ? performance.now() : 0,
-      ].join();
+      const showing = shownNow();
       const now = performance.now();
       if (W > 0 && H > 0 && showing !== drawn) {
         if (wasDrawing) keepPace(now - lastDraw);

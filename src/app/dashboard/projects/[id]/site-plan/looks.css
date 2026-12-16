@@ -5,11 +5,10 @@
    A theme is the page's own colours (globals.css) given again, so whatever
    is drawn with those follows; then the few things that aren't colour. */
 
-.vv-page>header,.vv-page>div>aside{transition:background-color .45s,border-color .45s}
+.vv-page>header,.vv-page>div>aside{transition:background-color .45s,border-color .45s,opacity .3s}
 
 /* Plants in the list stand in arches, like the bar's. */
 .vv-page[data-look] aside li img{border-radius:12px 12px 3px 3px}
-.vv-page[data-look]>div>aside{position:relative}
 
 /* Cards the plain page has in white. */
 .vv-page[data-look] .bg-white{background-color:var(--card-hover)}
@@ -33,6 +32,51 @@
 .vv-page[data-look=desert] .vv-total{border-top:2px solid var(--ink)}
 .vv-page[data-look=desert] .vv-total .font-serif{font-size:26px; line-height:1; font-weight:800; letter-spacing:-.015em}
 
+
+/* ── No panels (floating.tsx): the bar and the list's column fade off the
+      yard, and the words stand on it ── */
+.vv-page>header,.vv-page>div>aside{opacity:1}
+.vv-page[data-floating]>header,.vv-page[data-floating]>div>aside[inert]{opacity:0; pointer-events:none}
+.vv-float{position:absolute; z-index:19; display:flex; flex-direction:column; pointer-events:none; animation:vv-float .5s .12s ease-out both}
+.vv-float>*{position:relative; pointer-events:auto; flex-shrink:0}
+@keyframes vv-float{from{opacity:0; transform:translateY(6px)}}
+/* The yard fading out behind them: the page's own colour, gone by its edges.
+   Down the whole side where there's a column of words, and out from the
+   corner where there are only a few. */
+.vv-float:before,.vv-page[data-floating] .vv-hint:before{content:""; position:absolute; z-index:-1; background:var(--field)}
+.vv-float-right:before,.vv-float-left:has(.vv-picked):before{
+  --to:90deg; top:-40px; bottom:-100vh; left:-110px; right:-24px;
+  -webkit-mask-image:linear-gradient(var(--to),#0000,#0004 30px,#000b 62px,#000 96px); mask-image:linear-gradient(var(--to),#0000,#0004 30px,#000b 62px,#000 96px);
+}
+.vv-float-left:has(.vv-picked):before{--to:270deg; left:-24px; right:-110px}
+.vv-float-left:not(:has(.vv-picked)):before,.vv-page[data-floating] .vv-hint:before{
+  --at:0 0; top:-24px; left:-24px; width:560px; height:calc(200% + 30px);
+  -webkit-mask-image:radial-gradient(100% 100% at var(--at),#000 64%,#000b 76%,#0004 89%,#0000); mask-image:radial-gradient(100% 100% at var(--at),#000 64%,#000b 76%,#0004 89%,#0000);
+}
+.vv-page[data-floating] .vv-hint:before{--at:0 100%; top:auto; bottom:-24px; width:480px; height:calc(190% + 24px)}
+.vv-float-left{left:24px; width:272px}
+.vv-float-right{right:24px; width:258px}
+.vv-float h1{margin-top:7px; font-weight:800; line-height:1.04; flex-shrink:0; letter-spacing:-.028em; color:var(--ink); text-wrap:balance; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden}
+.vv-float>.vv-picked,.vv-float>aside{flex-shrink:1; min-height:0}
+.vv-float>aside{display:flex; flex-direction:column}
+.vv-saving{display:flex; justify-content:flex-end; min-height:18px; margin-bottom:8px; text-align:right}
+.vv-saving>span{width:auto}
+.vv-saving>div{flex-wrap:wrap; justify-content:flex-end; gap:6px 14px}
+.vv-saving>div>span{flex:0 0 100%; max-width:none; white-space:normal}
+.vv-saving button{white-space:nowrap}
+.vv-float>.vv-picked section{border:0; padding:0 6px 4px 2px}
+.vv-float>.vv-picked [role=group] button[aria-pressed=false].border-rule-strong{background-color:transparent}
+.vv-float>.vv-picked [role=group] button[aria-pressed=false].border-rule-strong:hover{background-color:var(--card)}
+.vv-scroller{min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--rule-strong) transparent; --up:0px; --down:0px;
+  -webkit-mask:linear-gradient(#0000,#000 var(--up),#000 calc(100% - var(--down)),#0000); mask:linear-gradient(#0000,#000 var(--up),#000 calc(100% - var(--down)),#0000)}
+.vv-scroller[data-above]{--up:26px}
+.vv-scroller[data-below]{--down:34px}
+.vv-float .vv-row{margin:0 -8px; width:calc(100% + 16px); padding:4px 8px; border-radius:9px; line-height:1.2}
+.vv-float .vv-row>span>span:first-child{font-weight:600; color:var(--ink)}
+.vv-float .vv-row>span:last-child{font-size:13px; font-weight:600; color:var(--ink); font-variant-numeric:proportional-nums!important}
+.vv-float li ul li>span{font-variant-numeric:proportional-nums!important}
+.vv-page[data-floating] .vv-hint{left:24px; width:252px; padding:0 0 12px; line-height:1.45; background:none; box-shadow:none; isolation:isolate}
+
 /* ── Pencil: the same tracing paper, ruled (the paper and the lines are
       drawn in pencil-bar.tsx) ── */
 .vv-page[data-look=pencil]{
@@ -44,7 +88,6 @@
   --rule:rgba(75,48,38,.2); --rule-strong:rgba(75,48,38,.42); --border:rgba(75,48,38,.24);
 }
 .vv-page[data-look=pencil]>header,.vv-page[data-look=pencil]>div>aside{background:var(--grain) 0 0/192px 192px var(--field); border-color:transparent; box-shadow:none}
-.vv-page[data-look=pencil]>header{position:relative}
 .vv-page[data-look=pencil]>div>aside{--card-hover:#f9f2e0}
 /* Ruled edges that run past each other where they meet, the way the house's
    corners do. The one down is the 3D view's own right edge, so the list can
@@ -54,4 +97,4 @@
 .vv-page[data-look=pencil]>div>main:after{right:-4px; top:-13px; bottom:0; width:6px; background:var(--ruled-down) 0 0/6px 900px repeat-y}
 .vv-page[data-look=pencil] aside li img{border-color:#4b3026a8; background:#f8f1df}
 .vv-page[data-look=pencil] .vv-total{border-top:1.5px solid #4b3026b0}
-@media (prefers-reduced-motion:reduce){.vv-page>header,.vv-page>div>aside{transition:none}}
+@media (prefers-reduced-motion:reduce){.vv-page>header,.vv-page>div>aside{transition:none}.vv-float{animation:none}}

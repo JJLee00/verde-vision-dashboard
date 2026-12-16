@@ -20,6 +20,7 @@ import { PEBBLES } from "./pool-art";
 import type { PlanPlant, PlanSurface, XZ } from "@/lib/site-plan/plan";
 import { useState } from "react";
 import { SurfaceSwatch } from "./drawing";
+import { Scroller } from "./floating";
 import { BackIcon, CheckIcon, CopyIcon, SizeIcon, SwapIcon, TrashIcon, TurnIcon } from "./icons";
 import type { Tool } from "./sheet";
 
@@ -273,6 +274,8 @@ export function Schedule({
   selected,
   onSelect,
   poolCover = [],
+  floating = false,
+  children,
 }: {
   plants: PlanPlant[];
   surfaces: PlanSurface[];
@@ -288,6 +291,11 @@ export function Schedule({
   prices: Record<string, number>;
   selected: string | null;
   onSelect: (id: string) => void;
+  /** Straight on the yard, with no panel (floating.tsx): how many there are
+   *  goes under each name, and the total stays put while the rest scrolls. */
+  floating?: boolean;
+  /** Under the total. */
+  children?: React.ReactNode;
 }) {
   const rows = scheduleOf(plants);
   const total = designTotal(plants, surfaces, prices, poolCover, pools);
@@ -297,16 +305,12 @@ export function Schedule({
     surfaces.some((s) => surfaceRate(s.style, prices) === 0) ||
     poolRows.some((r) => r.lines.some((l) => l.price === 0));
 
-  return (
-    <div className="pb-3">
-      <div className="px-4 pb-2 pt-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">In this design</p>
-      </div>
-      {rows.length === 0 && surfaces.length === 0 && pools.length === 0 ? (
-        <p className="px-4 text-sm text-muted">
-          Nothing placed yet. Pick a plant on the left and click the plan to place it.
-        </p>
-      ) : (
+  const side = floating ? "" : "px-4";
+  const row = (on: boolean) =>
+    `vv-row flex w-full items-center gap-2.5 text-left text-sm transition ${floating ? "" : "px-4 py-1.5"} ${
+      on ? "bg-accent/10 font-semibold text-ink" : "text-body hover:bg-card-hover"
+    }`;
+  const list = (
         <ul>
           {rows.map((r) => {
             const each = plantPrice(r, prices);
@@ -317,18 +321,21 @@ export function Schedule({
                   type="button"
                   // Each click moves on to the next plant of the row.
                   onClick={() => onSelect(r.ids[(r.ids.indexOf(selected ?? "") + 1) % r.ids.length])}
-                  className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm transition ${
-                    on ? "bg-accent/10 font-semibold text-ink" : "text-body hover:bg-card-hover"
-                  }`}
+                  className={row(on)}
                 >
-                  <Thumb plant={r.plant} size={24} />
+                  <Thumb plant={r.plant} size={floating ? 28 : 24} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{r.plant.name}</span>
-                    <span className="block text-[11px] font-normal text-muted">{r.size}</span>
+                    <span className="block text-[11px] font-normal text-muted">
+                      {r.size}
+                      {floating && ` × ${r.ids.length}`}
+                    </span>
                   </span>
-                  <span className="shrink-0 text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    ×{r.ids.length}
-                  </span>
+                  {!floating && (
+                    <span className="shrink-0 text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      ×{r.ids.length}
+                    </span>
+                  )}
                   <span className="w-16 shrink-0 text-right text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
                     {each > 0 ? money(each * r.ids.length) : "—"}
                   </span>
@@ -338,20 +345,28 @@ export function Schedule({
           })}
           {surfaces.map((s) => {
             const price = surfacePrice(s, prices, poolCover);
+            const area = `${Math.round(surfaceSqFtOf(s, poolCover)).toLocaleString()} ft²`;
             return (
               <li key={s.id}>
                 <button
                   type="button"
                   onClick={() => onSelect(s.id)}
-                  className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm transition ${
-                    selected === s.id ? "bg-accent/10 font-semibold text-ink" : "text-body hover:bg-card-hover"
-                  }`}
+                  className={row(selected === s.id)}
                 >
-                  <SurfaceSwatch style={s.style} size={20} />
-                  <span className="min-w-0 flex-1 truncate">{s.style}</span>
-                  <span className="shrink-0 text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {Math.round(surfaceSqFtOf(s, poolCover)).toLocaleString()} ft²
-                  </span>
+                  <SurfaceSwatch style={s.style} size={floating ? 28 : 20} />
+                  {floating ? (
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{s.style}</span>
+                      <span className="block text-[11px] font-normal text-muted">{area}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{s.style}</span>
+                      <span className="shrink-0 text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {area}
+                      </span>
+                    </>
+                  )}
                   <span className="w-16 shrink-0 text-right text-xs text-muted" style={{ fontVariantNumeric: "tabular-nums" }}>
                     {price > 0 ? money(Math.round(price)) : "—"}
                   </span>
@@ -370,9 +385,7 @@ export function Schedule({
                   onClick={() => onSelect(pool.id)}
                   onDoubleClick={() => onOpenPool?.(pool.id)}
                   title={onOpenPool ? "Double-click to open it in the pool builder" : undefined}
-                  className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm transition ${
-                    selected === pool.id ? "bg-accent/10 font-semibold text-ink" : "text-body hover:bg-card-hover"
-                  }`}
+                  className={row(selected === pool.id)}
                 >
                   <span
                     className="mx-0.5 h-[15px] w-5 shrink-0 rounded-[5px]"
@@ -392,7 +405,7 @@ export function Schedule({
                     {price > 0 ? money(Math.round(price)) : "—"}
                   </span>
                 </button>
-                <ul className="pb-1 pl-[50px] pr-4">
+                <ul className={floating ? "pb-1 pl-[38px]" : "pb-1 pl-[50px] pr-4"}>
                   {lines.map((l) => (
                     <li key={l.arKey} className="flex items-baseline gap-2 py-px text-[11.5px] text-muted">
                       <span className="min-w-0 flex-1 truncate">{l.description}</span>
@@ -409,25 +422,45 @@ export function Schedule({
             );
           })}
         </ul>
+  );
+
+  return (
+    <div className={floating ? "flex min-h-0 flex-col" : "pb-3"}>
+      {!floating && (
+        <div className="px-4 pb-2 pt-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">In this design</p>
+        </div>
+      )}
+      {rows.length === 0 && surfaces.length === 0 && pools.length === 0 ? (
+        <p className={`${side} text-sm text-muted`}>
+          {floating
+            ? "Nothing placed yet. Pick a plant below and click the ground to place it."
+            : "Nothing placed yet. Pick a plant on the left and click the plan to place it."}
+        </p>
+      ) : floating ? (
+        <Scroller>{list}</Scroller>
+      ) : (
+        list
       )}
       {others > 0 && (
-        <p className="px-4 pt-2 text-xs text-muted">
+        <p className={`${side} pt-2 text-xs text-muted`}>
           {others === 1 ? "1 item" : `${others} items`} placed on the headset aren&apos;t in the catalog — shown, not
           counted.
         </p>
       )}
-      <div className="vv-total mx-4 mt-3 flex items-baseline justify-between border-t border-rule pt-3">
+      <div className={`vv-total ${floating ? "" : "mx-4"} mt-3 flex items-baseline justify-between border-t border-rule pt-3`}>
         <span className="text-sm font-semibold">Materials</span>
         <span className="font-serif text-xl" style={{ fontVariantNumeric: "tabular-nums" }}>
           {money(total)}
         </span>
       </div>
       {unpriced && (
-        <p className="px-4 pt-1 text-[11px] leading-relaxed text-faint">
+        <p className={`${side} pt-1 text-[11px] leading-relaxed text-faint`}>
           A dash is a price the firm hasn&apos;t set yet — it counts as $0. Set prices on the Plant Prices and Hardscape
           Prices pages{pools.length ? " (pools are on Hardscape Prices)" : ""}.
         </p>
       )}
+      {children}
     </div>
   );
 }

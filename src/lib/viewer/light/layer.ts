@@ -16,6 +16,7 @@ import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } f
 import { createHost, type Run } from "./host";
 import { clamp, cross, dot, norm, rng, type Mesh, type V3 } from "./mesh";
 import * as DESERT from "./desert";
+import { paintGround, placeOf, type Painted } from "./desert-ground";
 import * as PENCIL from "./pencil";
 import { filled, RISEN, running, settled, STILL } from "./rise";
 import * as GLSL from "./shaders";
@@ -23,7 +24,7 @@ import type { XZ } from "./shape";
 import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
 
 /** How the yard's drawn: in late light, in coloured pencil (pencil.ts), or
- *  in flat paint on a cut block (desert.ts). */
+ *  in flat paint on a painted ground (desert.ts). */
 export type ViewLook = "light" | "pencil" | "desert";
 type Styled = Exclude<ViewLook, "light">;
 
@@ -33,9 +34,9 @@ type Style = {
   shaders: Record<"main" | "water" | "out", readonly [vs: string, fs: string]> & { line?: readonly [vs: string, fs: string] };
   /** Which way a plant's colours end up (`PLANT_LIGHT`). */
   ending: number;
-  /** Whether it stands on the block cut for it, under plain roofs, and not
-   *  on the gravel and tiles. */
-  block: boolean;
+  /** Whether it stands on a painted ground, under plain roofs, and not on
+   *  the gravel and tiles. */
+  base: boolean;
 };
 const STYLES: Record<Styled, Style> = {
   pencil: {
@@ -46,7 +47,7 @@ const STYLES: Record<Styled, Style> = {
       out: [GLSL.QUAD, PENCIL.PENCIL_OUT_FS],
     },
     ending: 1,
-    block: false,
+    base: false,
   },
   desert: {
     shaders: {
@@ -55,7 +56,7 @@ const STYLES: Record<Styled, Style> = {
       out: [GLSL.QUAD, DESERT.DESERT_OUT_FS],
     },
     ending: 2,
-    block: true,
+    base: true,
   },
 };
 
@@ -404,6 +405,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     }
     const near = Math.max(0.25, away - size);
     const back = Math.max(away + size, near + 20);
+    if (v.mid) {
+      ox -= (2 * v.mid[0]) / v.W - 1;
+      oy -= 1 - (2 * v.mid[1]) / v.H;
+    }
     const pr = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, ox, oy, -(back + near) / (back - near), -1, 0, 0, (-2 * back * near) / (back - near), 0]);
     return { e, vp: mul4(pr, lookFrom(e, x, y, z)), foc: [sx / 2, sy / 2] };
   };
@@ -676,18 +681,19 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
      *  has its depth already. */
     const drawParts = (list: Part[], { casting = false, closing = false } = {}) => {
       const own = styled();
-      if (own?.block) {
-        // Its sides run the length of the yard, and over shapes that long a
+      if (own?.base) {
+        // Its shapes run the length of the yard, and over any that long a
         // computer doesn't come to the same depth twice: near enough, then,
-        // and what lies on it is drawn over it after.
+        // and what lies on one is drawn over it after.
         if (closing) {
           gl.depthFunc(gl.LEQUAL);
           gl.enable(gl.POLYGON_OFFSET_FILL);
           gl.polygonOffset(-1, -2);
         }
-        gl.bindVertexArray(block.vao);
-        if (list.includes("ground")) gl.drawElements(gl.TRIANGLES, casting ? block.field : block.roofs, gl.UNSIGNED_INT, 0);
-        if (list.includes("roofs") && block.ni > block.roofs) gl.drawElements(gl.TRIANGLES, block.ni - block.roofs, gl.UNSIGNED_INT, block.roofs * 4);
+        gl.bindVertexArray(base.vao);
+        const from = casting ? base.paint : 0;
+        if (list.includes("ground") && base.roofs > from) gl.drawElements(gl.TRIANGLES, base.roofs - from, gl.UNSIGNED_INT, from * 4);
+        if (list.includes("roofs") && base.ni > base.roofs) gl.drawElements(gl.TRIANGLES, base.ni - base.roofs, gl.UNSIGNED_INT, base.roofs * 4);
         if (closing) {
           gl.disable(gl.POLYGON_OFFSET_FILL);
           gl.depthFunc(gl.EQUAL);
@@ -697,22 +703,22 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       for (const k of list) {
         let [a, b] = [0, place[k].ni];
         // Only late light has gravel and the plan's lines.
-        if (own && k === "fine") [a, b] = own.block ? [0, 0] : yard!.grass;
-        if (own?.block && k === "ground") b = yard!.paved;
-        if (own?.block && k === "roofs") b = 0;
+        if (own && k === "fine") [a, b] = own.base ? [0, 0] : yard!.grass;
+        if (own?.base && k === "ground") b = yard!.paved;
+        if (own?.base && k === "roofs") b = 0;
         if (b > a) gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, (place[k].i0 + a) * 4);
       }
     };
 
-    /* the block a look cuts for the yard to stand on, and its roofs */
-    const block = { vao: gl.createVertexArray()!, b: SIZES.map(() => gl.createBuffer()!), ibo: gl.createBuffer()!, ni: 0, field: 0, roofs: 0, along: [1, 0] as XZ };
-    gl.bindVertexArray(block.vao);
+    /* the ground a look paints for the yard to stand on, and its roofs */
+    const base = { vao: gl.createVertexArray()!, b: SIZES.map(() => gl.createBuffer()!), ibo: gl.createBuffer()!, ni: 0, paint: 0, roofs: 0, along: [1, 0] as XZ };
+    gl.bindVertexArray(base.vao);
     SIZES.forEach(([key, per], i) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, block.b[i]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, base.b[i]);
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i, per, key === "c" ? gl.UNSIGNED_BYTE : gl.FLOAT, key === "c", 0, 0);
     });
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, block.ibo);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, base.ibo);
     gl.bindVertexArray(null);
 
     /* the lines a drawing's ruled with */
@@ -839,9 +845,6 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     const skies = () => (lite ? 64 : 192);
 
     let castAt = -1;
-    /** Whether the block isn't the lot's own shape, so the lot's line is
-     *  wanted on it. */
-    let lotShown = false;
     /** The plants' shadows, then everything's. The sky's light stands:
      *  plants take none of it. */
     const cast = (list: GLPlant[]) => {
@@ -1032,7 +1035,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.useProgram(main.p);
       gl.uniformMatrix4fv(u.uVP, false, vp);
       if (u.uPx) gl.uniform1f(u.uPx, px);
-      if (u.uAlong) gl.uniform2fv(u.uAlong, block.along);
+      if (u.uAlong) gl.uniform2fv(u.uAlong, base.along);
       gl.uniform3fv(u.uEye, eye);
       gl.uniform2fv(u.uMid, uMid());
       gl.uniform1f(u.uClip, clip);
@@ -1079,7 +1082,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniformMatrix4fv(u.uVP, false, c.vp);
       gl.uniform2fv(u.uMid, uMid());
       if (u.uPx) gl.uniform1f(u.uPx, px);
-      if (u.uAlong) gl.uniform2fv(u.uAlong, block.along);
+      if (u.uAlong) gl.uniform2fv(u.uAlong, base.along);
       shadowOf(pen.water, 8, 1);
       mask(pen.water, 5);
       wet.forEach((w, i) => {
@@ -1183,7 +1186,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         soft: 0.098 / (2 * RAD), margin: Math.max(0.08, ((2 * RAD) / WH) * 2) / DEP, lit: LIT, dim: DIM,
         ending: own ? { kind: own.ending, px, per: 1 / (c.foc[1] * T.h), mid: uMid(), noise: nz } : undefined,
       };
-      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, own && !(own.block && lotShown) ? { ...marks, boundary: [] } : marks, []);
+      host.run({ job: 1, m: inFeet(mul4(mul4(c.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, PLANT_Y, 0, 1])), feet())), view, dpr: s, part: "marks", bodyA, light }, own ? { ...marks, boundary: [] } : marks, []);
       host.run({ job: 1, m: inFeet(mul4(c.vp, turnedFeet(PLANT_Y))), view: turnView(view), dpr: s, part: "plants", bodyA, light, hurried: T.quick ? EASE[ease].lines : 0 }, NO_YARD, turned);
       if (T.quick) blit(T.plants, T.fPl, T.w, T.h);
       gl.disable(gl.DEPTH_TEST);
@@ -1271,16 +1274,16 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
         ruled.n = d.length / PENCIL.LINE_SIZE;
       },
-      setBlock({ mesh: g, field, roofs, along }: ReturnType<typeof DESERT.buildBlock>, outline: boolean) {
+      setBase({ mesh: g, paint, roofs, along }: ReturnType<typeof DESERT.buildBase>) {
         gl.bindVertexArray(null);
         SIZES.forEach(([key, per], i) => {
-          gl.bindBuffer(gl.ARRAY_BUFFER, block.b[i]);
+          gl.bindBuffer(gl.ARRAY_BUFFER, base.b[i]);
           gl.bufferData(gl.ARRAY_BUFFER, g[key].subarray(0, g.nv * per), gl.DYNAMIC_DRAW);
         });
-        gl.bindVertexArray(block.vao);
+        gl.bindVertexArray(base.vao);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.i.subarray(0, g.ni), gl.DYNAMIC_DRAW);
         gl.bindVertexArray(null);
-        [block.ni, block.field, block.roofs, block.along, lotShown, castAt] = [g.ni, field, roofs, along, outline, -1];
+        [base.ni, base.paint, base.roofs, base.along, castAt] = [g.ni, paint, roofs, along, -1];
       },
       /** What's standing there is drawn another way: its shadow too. */
       recast() {
@@ -1332,8 +1335,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         for (const f of [fS, fL, fW, fA, fR]) gl.deleteFramebuffer(f);
         gl.deleteVertexArray(ruled.vao);
         gl.deleteBuffer(ruled.b);
-        gl.deleteVertexArray(block.vao);
-        for (const b of [...block.b, block.ibo]) gl.deleteBuffer(b);
+        gl.deleteVertexArray(base.vao);
+        for (const b of [...base.b, base.ibo]) gl.deleteBuffer(b);
         for (const w of wet) {
           gl.deleteVertexArray(w.vao);
           for (const b of [...w.b, w.ibo]) gl.deleteBuffer(b);
@@ -1402,24 +1405,28 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   };
   /** The look changed under the same yard. */
   const anew = () => {
-    cutBlock();
+    layBase();
     stage?.recast();
     castKey = "";
     n = 0;
     stale = true;
   };
   let linesDue = true;
-  let blockKey = "";
-  /** The block under the yard, where this look has one. True when it isn't
-   *  as it was. */
-  const cutBlock = (): boolean => {
-    if (!stage?.yard || !source || !styled()?.block) return false;
+  let baseKey = "";
+  // The paint's the slow part, and most changes leave it as it is.
+  let painted: { key: string; bands: Painted[] } | null = null;
+  /** The ground under the yard, where this look paints one. True when it
+   *  isn't as it was. */
+  const layBase = (): boolean => {
+    if (!stage?.yard || !source || !styled()?.base) return false;
     const list = buildingsOf(source, mid, looks);
-    const under = DESERT.blockUnder(source, mid);
-    const key = JSON.stringify([under.ring, list.map((b) => [b.outline, b.height, b.look.roof, b.look.tile])]);
-    if (key === blockKey) return false;
-    blockKey = key;
-    stage.setBlock(DESERT.buildBlock(under.ring, stage.yard, list), !under.lot);
+    const place = placeOf(source, mid);
+    const at = JSON.stringify(place);
+    const key = at + JSON.stringify(list.map((b) => [b.outline, b.height, b.look.roof, b.look.tile]));
+    if (key === baseKey) return false;
+    baseKey = key;
+    if (painted?.key !== at) painted = { key: at, bands: paintGround(place) };
+    stage.setBase(DESERT.buildBase(place, painted.bands, stage.yard, list));
     return true;
   };
   /** One thing that's due: the yard, or the house, or the shadows. True
@@ -1435,7 +1442,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         const moved = y.mid[0] !== mid[0] || y.mid[1] !== mid[1];
         mid = [y.mid[0], y.mid[1]];
         if (moved && now) turned = turnPlants(now.plants);
-        wallKey = roofKey = blockKey = "";
+        wallKey = roofKey = baseKey = "";
         st.setYard(y);
         shadowsDue = true;
         return true;
@@ -1444,7 +1451,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const walls = JSON.stringify([lite, list.map((b) => [b.outline, b.height, b.look.roof, b.look.wall, b.look.openings])]);
       const roofs = JSON.stringify([lite, list.map((b) => [b.outline, b.height, b.look.roof, b.look.tile])]);
       dirty = false;
-      const recut = cutBlock();
+      const recut = layBase();
       if (walls !== wallKey || roofs !== roofKey || shadowsDue) {
         st.setHouses(buildHouses(list, lite, { walls: walls !== wallKey, roofs: roofs !== roofKey }));
         linesDue = true;
@@ -1570,7 +1577,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     draw(view, yard, plants, bodyA) {
       if (lost || gl.isContextLost() || !W || !H) return false;
       if (!stage?.yard && source) mid = [source.center[0], source.center[1]];
-      const v = [view.eye, view.rt, view.up, view.focal, W, H, bodyA].join();
+      const v = [view.eye, view.rt, view.up, view.focal, view.mid, W, H, bodyA].join();
       stage?.riseTo(risen);
       const body = `${risen}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.up ?? 1}`).join();
       const seen = plants.map((p) => `${+p.gold}${+p.picked}${p.lw}`).join() + JSON.stringify(yard === now?.yard ? "" : [yard.boundary, yard.removals]);

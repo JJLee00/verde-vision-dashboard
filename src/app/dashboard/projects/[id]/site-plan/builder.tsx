@@ -54,6 +54,7 @@ import { AddressSearch, addressFor, HouseCheckLine, useHouseAddress } from "./ad
 import { money, PlantActions, Schedule, SURFACE_TOOLS } from "./design-panels";
 import { groundCover } from "@/lib/pool/build";
 import { deskPoolPrice } from "@/lib/site-plan/design";
+import { Floating, useBeyond, useLate, useWide, type Beyond } from "./floating";
 import { useLook } from "./look";
 import { LookPicker } from "./look-picker";
 import { stoneFor } from "@/lib/pool/stone";
@@ -972,6 +973,17 @@ export function SitePlanBuilder({
 
   const banner = layer === "site" ? readOnly : designReadOnly;
 
+  // A theme that's one picture has no bars or panels round it: the yard runs
+  // edge to edge, and the name, the list and what's picked float on it.
+  const [viewBox, beyond] = useBeyond();
+  const wide = useWide();
+  const open = wide && !pe.panel && !banner;
+  // Once the view's on its way in: till then it's the flat sheet there.
+  const bare = open && pageLook === "desert";
+  const floating = bare && in3d;
+  // A change of theme fades in the view as it was, before that's any wider.
+  const spread = useLate(look === "desert", opened3d ? 700 : 0) && open ? beyond : null;
+
   /* ── The inventory bar, and designing in 3D ── */
 
   const armed = layer === "design" && (tool === "place" || (SURFACE_TOOLS.includes(tool) && styleOf(target) != null));
@@ -1115,8 +1127,8 @@ export function SitePlanBuilder({
     const floor = box.clientHeight - barRoom;
     let top = at.y1 + 12;
     if (top + h > floor) top = at.y0 - 12 - h;
-    el.style.left = `${Math.min(box.clientWidth - 160, Math.max(160, (at.x0 + at.x1) / 2))}px`;
-    el.style.top = `${Math.max(56, Math.min(floor - h, top))}px`;
+    el.style.left = `${Math.min(box.clientWidth - (spread?.right ?? 0) - 160, Math.max(160, (at.x0 + at.x1) / 2))}px`;
+    el.style.top = `${Math.max(56 + (spread?.top ?? 0), Math.min(floor - h, top))}px`;
     el.style.visibility = "visible";
   }
 
@@ -1146,14 +1158,148 @@ export function SitePlanBuilder({
       />
     ) : null;
 
+  /* ── What the page is made of, round the view or floating on it ── */
+
+  const tabs = (
+    <Tabs
+      value={layer}
+      options={[
+        { value: "site", label: "Blueprint" },
+        { value: "design", label: "Design" },
+      ]}
+      onChange={switchLayer}
+      disabled={framing}
+    />
+  );
+  const whereabouts =
+    framing && empty ? (
+      origin && (
+        <AddressSearch
+          initialQuery={address}
+          onFound={(hit, query) => {
+            setOrigin({ lat: hit.lat, lng: hit.lng });
+            setAddress(addressFor(hit, query));
+            sheet.current?.fit(AROUND_HOUSE);
+          }}
+        />
+      )
+    ) : planFirst && !origin && !readOnly ? (
+      // Optional on a plan: it names the project's place, and brings
+      // the photo in under the drawing.
+      <AddressSearch
+        initialQuery=""
+        placeholder="Add the address (optional)"
+        onFound={(hit, query) => addAddress(hit, addressFor(hit, query))}
+      />
+    ) : (
+      <p className="truncate text-sm text-muted">{address || (initial?.provider === "headset" ? "Drawn on the headset" : "No address")}</p>
+    );
+  const savedLine = walked ? (
+    <PublishBar
+      changes={changes}
+      published={published}
+      publishing={publishing}
+      canPublish={!designReadOnly}
+      onPublish={() => void publish()}
+      onDiscard={discard}
+    />
+  ) : (
+    <span className="w-36 text-right text-xs">
+      {saveError ? (
+        <span className="text-clay" title={saveError}>
+          Not saved: {saveError}
+        </span>
+      ) : (
+        <span className="text-faint">{status}</span>
+      )}
+    </span>
+  );
+  // The house or the surface being worked on, with what it can be changed to.
+  const onHouse = view === "3d" && houseOn && houseShape;
+  const onSurface = selected != null && doc.surfaces.some((x) => x.id === selected);
+  const picked = (onHouse || onSurface) && (
+    <>
+      {onHouse && (
+        <HousePanel
+          name={displayName(houseShape)}
+          look={lookOf(doc.houseLooks, houseOn.id)}
+          editable={designEditable}
+          adding={houseOn.adding}
+          opening={openingOn}
+          onChange={(patch, merge) => changeHouse(houseOn.id, (l) => ({ ...l, ...patch }), merge)}
+          onAdding={(adding) => {
+            if (tool !== "select") onTool("select");
+            setHouseOn({ ...houseOn, adding, opening: null });
+          }}
+          onRemove={removeOpening}
+          onClose={() => setHouseOn(null)}
+        />
+      )}
+      {onSurface && (
+        <Selection
+          doc={doc}
+          selected={selected}
+          editable={designEditable}
+          apply={apply}
+          onSelect={setSelected}
+          say={say}
+          prices={prices}
+          poolCover={poolCover}
+          onShape={() => {
+            const id = selected;
+            switchLayer("site");
+            setSelected(id);
+          }}
+        />
+      )}
+    </>
+  );
+  const clear = confirmClear ? (
+    <div className="flex items-center gap-3 text-sm">
+      <span className="text-body">{empty ? "Start again from a plan or the photo?" : "Clear the whole plan?"}</span>
+      <button type="button" onClick={() => void clearAll()} className="font-semibold text-clay">
+        Clear
+      </button>
+      <button type="button" onClick={() => setConfirmClear(false)} className="font-semibold text-muted">
+        Keep
+      </button>
+    </div>
+  ) : (
+    <button type="button" onClick={() => setConfirmClear(true)} className="text-sm font-semibold text-muted hover:text-clay">
+      {empty ? "Start over" : "Clear plan"}
+    </button>
+  );
+  const clearable = !readOnly && (frame != null || !empty);
+  const schedule = (
+    <Schedule
+      plants={doc.plants}
+      surfaces={doc.surfaces}
+      pools={doc.pools}
+      poolName={pe.nameOf}
+      onOpenPool={poolsEditable ? (id) => pe.openPool(id) : undefined}
+      others={others.length}
+      prices={prices}
+      poolCover={poolCover}
+      selected={selected}
+      floating={floating}
+      onSelect={(id) => {
+        setSelected(id);
+        if (tool !== "select") onTool("select");
+      }}
+    >
+      {floating && clearable && <div className="pt-2.5">{clear}</div>}
+    </Schedule>
+  );
+
   return (
     <div
       className="vv-page fixed inset-0 z-[60] flex flex-col bg-paper text-ink"
       data-look={pageLook === "light" ? undefined : pageLook}
-      style={layer === "site" ? BLUEPRINT_INK : marks}
+      data-floating={floating || undefined}
+      style={layer === "site" ? BLUEPRINT_INK : bare ? ({ "--past": `${beyond.right}px` } as React.CSSProperties) : marks}
     >
       {/* ── Top bar, underlined in the tab's colour ── */}
-      <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-[color-mix(in_srgb,var(--accent)_9%,var(--card))] px-4 py-2 shadow-[inset_0_-3px_0_var(--accent)]">
+      <header inert={floating} className="relative z-[25] flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-[color-mix(in_srgb,var(--accent)_9%,var(--card))] px-4 py-2 shadow-[inset_0_-3px_0_var(--accent)]">
         <button
           type="button"
           onClick={() => void leave()}
@@ -1162,39 +1308,10 @@ export function SitePlanBuilder({
           ← {projectName}
         </button>
         <span className="text-faint">/</span>
-        <Tabs
-          value={layer}
-          options={[
-            { value: "site", label: "Blueprint" },
-            { value: "design", label: "Design" },
-          ]}
-          onChange={switchLayer}
-          disabled={framing}
-        />
+        {tabs}
 
         <div className="min-w-[220px] max-w-[420px] flex-1">
-          {framing && empty ? (
-            origin && (
-              <AddressSearch
-                initialQuery={address}
-                onFound={(hit, query) => {
-                  setOrigin({ lat: hit.lat, lng: hit.lng });
-                  setAddress(addressFor(hit, query));
-                  sheet.current?.fit(AROUND_HOUSE);
-                }}
-              />
-            )
-          ) : planFirst && !origin && !readOnly ? (
-            // Optional on a plan: it names the project's place, and brings
-            // the photo in under the drawing.
-            <AddressSearch
-              initialQuery=""
-              placeholder="Add the address (optional)"
-              onFound={(hit, query) => addAddress(hit, addressFor(hit, query))}
-            />
-          ) : (
-            <p className="truncate text-sm text-muted">{address || (initial?.provider === "headset" ? "Drawn on the headset" : "No address")}</p>
-          )}
+          {whereabouts}
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -1248,26 +1365,7 @@ export function SitePlanBuilder({
               Lock view
             </button>
           )}
-          {walked ? (
-            <PublishBar
-              changes={changes}
-              published={published}
-              publishing={publishing}
-              canPublish={!designReadOnly}
-              onPublish={() => void publish()}
-              onDiscard={discard}
-            />
-          ) : (
-            <span className="w-36 text-right text-xs">
-              {saveError ? (
-                <span className="text-clay" title={saveError}>
-                  Not saved: {saveError}
-                </span>
-              ) : (
-                <span className="text-faint">{status}</span>
-              )}
-            </span>
-          )}
+          {savedLine}
         </div>
       </header>
 
@@ -1333,6 +1431,12 @@ export function SitePlanBuilder({
               </div>
             )}
           </div>
+        )}
+
+        {floating && (
+          <Floating top={beyond.top} foot={barRoom} name={projectName} onLeave={() => void leave()} tabs={tabs} place={whereabouts} picked={picked} saving={savedLine}>
+            {schedule}
+          </Floating>
         )}
 
         {/* ── Left: what to draw. The design plants from the bar instead. ── */}
@@ -1487,7 +1591,7 @@ export function SitePlanBuilder({
         )}
 
         {/* ── The sheet ── */}
-        <main className="relative min-w-0 flex-1">
+        <main ref={viewBox} className="relative min-w-0 flex-1">
           <Sheet
             handle={sheet}
             doc={doc}
@@ -1553,7 +1657,7 @@ export function SitePlanBuilder({
             </div>
           )}
           {project3d && (
-            <Fade3D key={opened3d} leaving={leaving3d} ready={in3d}>
+            <Fade3D key={opened3d} leaving={leaving3d} ready={in3d} beyond={spread}>
               <Blueprint3D
                 openFrom={openFrom}
                 onOpening={() => setIn3d(true)}
@@ -1566,6 +1670,10 @@ export function SitePlanBuilder({
                 embed
                 interactive
                 look={look}
+                beyond={spread ?? undefined}
+                // The bar covers its foot: the same for every theme, so the
+                // yard stays put from one to the next.
+                raise={72}
                 onLit={setThemed}
                 editing={layer === "design" && !pe.open}
                 selectedId={chosen.length === 1 ? chosen[0].id : null}
@@ -1590,10 +1698,12 @@ export function SitePlanBuilder({
               </div>
               <p
                 style={{ bottom: barRoom }}
-                className={`pointer-events-none absolute left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d ? "hidden" : ""}`}
+                className={`vv-hint pointer-events-none absolute left-3 rounded-md bg-card/90 px-2.5 py-1 text-xs text-muted shadow-sm ${leaving3d || (floating && picked) ? "hidden" : ""}`}
               >
                 {planting
                   ? `Click the ground to plant ${planting.plant.name} — again for each one. Esc when you're done.`
+                  : designing3d && floating
+                    ? "Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant or a building to change it."
                   : designing3d
                     ? `Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant to pick it, then drag it to move it; shift-click to pick several.${
                         housesUp && doc.features.some((f) => BUILDINGS.includes(f.type)) ? " Click a building for its roof, doors and windows." : ""
@@ -1721,62 +1831,17 @@ export function SitePlanBuilder({
           aria-expanded={!panelHidden} aria-label={panelHidden?"Show pool settings":"Hide pool settings"} onClick={()=>setPanelHidden(v=>!v)}>{panelHidden?"‹":"›"}</button>}
         {/* ── Right: what's on the plan ── */}
         <aside
-          className={`flex shrink-0 flex-col border-l border-rule bg-[color-mix(in_srgb,var(--accent)_4%,var(--card))] ${
+          inert={floating}
+          className={`relative flex shrink-0 flex-col border-l border-rule bg-[color-mix(in_srgb,var(--accent)_4%,var(--card))] ${
             layer === "design" && pe.panel ? (panelHidden?"hidden":"w-[min(360px,45vw)] overflow-hidden") : "w-72 overflow-y-auto"
           }`}
         >
           {layer === "design" && pe.panel ? (
             pe.panel
-          ) : layer === "design" ? (
+          ) : floating ? null : layer === "design" ? (
             <>
-              {view === "3d" && houseOn && houseShape && (
-                <HousePanel
-                  name={displayName(houseShape)}
-                  look={lookOf(doc.houseLooks, houseOn.id)}
-                  editable={designEditable}
-                  adding={houseOn.adding}
-                  opening={openingOn}
-                  onChange={(patch, merge) => changeHouse(houseOn.id, (l) => ({ ...l, ...patch }), merge)}
-                  onAdding={(adding) => {
-                    if (tool !== "select") onTool("select");
-                    setHouseOn({ ...houseOn, adding, opening: null });
-                  }}
-                  onRemove={removeOpening}
-                  onClose={() => setHouseOn(null)}
-                />
-              )}
-              {selected && doc.surfaces.some((x) => x.id === selected) && (
-                <Selection
-                  doc={doc}
-                  selected={selected}
-                  editable={designEditable}
-                  apply={apply}
-                  onSelect={setSelected}
-                  say={say}
-                  prices={prices}
-                  poolCover={poolCover}
-                  onShape={() => {
-                    const id = selected;
-                    switchLayer("site");
-                    setSelected(id);
-                  }}
-                />
-              )}
-              <Schedule
-                plants={doc.plants}
-                surfaces={doc.surfaces}
-                pools={doc.pools}
-                poolName={pe.nameOf}
-                onOpenPool={poolsEditable ? (id) => pe.openPool(id) : undefined}
-                others={others.length}
-                prices={prices}
-                poolCover={poolCover}
-                selected={selected}
-                onSelect={(id) => {
-                  setSelected(id);
-                  if (tool !== "select") onTool("select");
-                }}
-              />
+              {picked}
+              {schedule}
             </>
           ) : (
             <>
@@ -1824,23 +1889,9 @@ export function SitePlanBuilder({
               )}
             </>
           )}
-          {!readOnly && (frame != null || !empty) && (
+          {clearable && !floating && (
             <div className="mt-auto border-t border-rule px-4 py-3">
-              {confirmClear ? (
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="text-body">{empty ? "Start again from a plan or the photo?" : "Clear the whole plan?"}</span>
-                  <button type="button" onClick={() => void clearAll()} className="font-semibold text-clay">
-                    Clear
-                  </button>
-                  <button type="button" onClick={() => setConfirmClear(false)} className="font-semibold text-muted">
-                    Keep
-                  </button>
-                </div>
-              ) : (
-                <button type="button" onClick={() => setConfirmClear(true)} className="text-sm font-semibold text-muted hover:text-clay">
-                  {empty ? "Start over" : "Clear plan"}
-                </button>
-              )}
+              {clear}
             </div>
           )}
         </aside>
@@ -2225,7 +2276,7 @@ const planImagePath = (owner: string, projectId: string, ext: string) => `${owne
 
 /** The 3D view's box: fades in over the sheet when it opens, and out
  *  again — after it has tilted back up — when it's leaving for 2D. */
-function Fade3D({ leaving, ready, children }: { leaving: boolean; ready: boolean; children: React.ReactNode }) {
+function Fade3D({ leaving, ready, beyond, children }: { leaving: boolean; ready: boolean; beyond: Beyond | null; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   // The sheet stays until the 3D view can go straight in (or gives up).
   useLayoutEffect(() => {
@@ -2237,7 +2288,11 @@ function Fade3D({ leaving, ready, children }: { leaving: boolean; ready: boolean
     return () => a.cancel();
   }, [leaving, ready]);
   return (
-    <div ref={box} className={`absolute inset-0 bg-[#ebe0cb] ${leaving || !ready ? "pointer-events-none" : ""}`}>
+    <div
+      ref={box}
+      className={`absolute inset-0 bg-[#ebe0cb] ${leaving || !ready ? "pointer-events-none" : ""}`}
+      style={beyond ? { top: -beyond.top, right: -beyond.right } : undefined}
+    >
       {children}
     </div>
   );

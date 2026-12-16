@@ -1,108 +1,58 @@
 // The yard in flat paint: a painted desert. Every surface is one clean
 // colour in the sun and one, mixed with plum, out of it, with the shadow's
-// edge cut sharp between them. The yard stands on a block cut out of the
-// ground, banded along its sides like the hills it's named for, on one flat
-// field of apricot.
+// edge cut sharp between them. The yard stands on a painted ground
+// (desert-ground.ts), on one flat field of apricot.
 //
 // It's the lit yard's own shapes, sun and shadows (layer.ts). Only the
-// block and the plain roofs are made here: gravel, and tiles one by one, are
-// more than flat paint can carry.
+// ground and the plain roofs are made here: gravel, and tiles one by one,
+// are more than flat paint can carry.
 
 import { wallsOf } from "@/lib/house/look";
+import type { Painted, Place } from "./desert-ground";
 import { PLUM } from "./desert-plant";
 import { addPlainRoof, type Building } from "./house";
-import { clamp, M, Mesh, type V3 } from "./mesh";
+import { M, Mesh } from "./mesh";
 import { rgb } from "./pencil-plant";
-import { buildingAt } from "./rise";
+import { buildingAt, spreads, STANDS } from "./rise";
 import { HEAD, MASK, SHADOW } from "./shaders";
-import { areaOf, contains, edgeDistance, fill, hull, offset, tidy, type XZ } from "./shape";
-import { FT, GROUND_Y, PHOTOS, type LitYard, type YardSource } from "./yard";
+import { fill, type XZ } from "./shape";
+import { GROUND_Y, PHOTOS, type LitYard } from "./yard";
 
-/* ── The block ───────────────────────────────────────────────────── */
+/* ── What the yard stands on ─────────────────────────────────────── */
 
-/** A ring with no inward corners, moved out by `r` and rounded by it. */
-function rounded(ring: XZ[], r: number): XZ[] {
-  const out: XZ[] = [];
-  const n = ring.length;
-  const s = ring.reduce((t, p, i) => t + p[0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * p[1], 0) > 0 ? 1 : -1;
-  const away = (a: XZ, b: XZ) => Math.atan2(-s * (b[0] - a[0]), s * (b[1] - a[1]));
-  for (let i = 0; i < n; i++) {
-    const p = ring[i];
-    const a = away(ring[(i + n - 1) % n], p);
-    const turn = Math.atan2(Math.sin(away(p, ring[(i + 1) % n]) - a), Math.cos(away(p, ring[(i + 1) % n]) - a));
-    const steps = Math.max(1, Math.ceil(Math.abs(turn) / 0.16));
-    for (let k = 0; k <= steps; k++) out.push([p[0] + Math.cos(a + (turn * k) / steps) * r, p[1] + Math.sin(a + (turn * k) / steps) * r]);
-  }
-  return out;
-}
+/** The painted ground, on the field; from `paint` on in its triangles, the
+ *  paint, and from `roofs` on, the roofs. `along` is which way the place
+ *  runs: its longest wall. */
+export function buildBase({ ring }: Place, bands: Painted[], yard: LitYard, houses: Building[]): { mesh: Mesh; paint: number; roofs: number; along: XZ } {
+  const g = new Mesh(8000);
+  const deep = 0.07;
 
-/** What the block is cut to: the lot, when everything's on it. When there's
- *  no lot, or something stands outside it, a round-cornered shape with room
- *  for all of it. */
-export function blockUnder(s: YardSource, mid: [number, number]): { ring: XZ[]; lot: boolean } {
-  const local = (pts: [number, number][]): XZ[] => pts.map(([x, z]) => [(x - mid[0]) * FT, (z - mid[1]) * FT]);
-  const on: XZ[] = [
-    ...s.features.flatMap((f) => local(f.pts)),
-    ...s.hardscape.flatMap((h) => local(h.pts)),
-    ...s.pools.flatMap((p) => local(p.stone)),
-    ...s.instances.map((i): XZ => [(i.x - mid[0]) * FT, (i.z - mid[1]) * FT]),
-  ];
-  const lot = s.boundary.length > 2 ? tidy(local(s.boundary)) : [];
-  if (lot.length > 2 && areaOf(lot) > 4 && on.every(([x, z]) => contains(lot, x, z) || edgeDistance(lot, x, z) < 0.6)) return { ring: offset(lot, 0.45), lot: true };
-  const all = [...lot, ...on];
-  if (all.length < 3) all.push([-6, -6], [6, -6], [6, 6], [-6, 6]);
-  const round = hull(all);
-  return { ring: rounded(round, clamp(Math.sqrt(areaOf(round)) * 0.06, 0.9, 2.4)), lot: false };
-}
-
-/** The block; from `field` on in its triangles, what it stands on; and from
- *  `roofs` on, the roofs. `along` is which way the place runs: its longest wall. */
-export function buildBlock(ring: XZ[], yard: LitYard, houses: Building[]): { mesh: Mesh; field: number; roofs: number; along: XZ } {
-  const g = new Mesh(4000);
-  const thick = clamp(Math.sqrt(areaOf(ring)) * 0.05, 0.7, 1.7);
-  const white: V3 = [1, 1, 1];
-  fill(g, ring, 1e9, (x, z) => ({ p: [x, GROUND_Y, z], n: [0, 1, 0], c: white }), M.block);
-
-  const n = ring.length;
-  const s = ring.reduce((t, p, i) => t + p[0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * p[1], 0) > 0 ? 1 : -1;
-  const out = ring.map((a, i): XZ => {
-    const b = ring[(i + 1) % n];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return [(s * (b[1] - a[1])) / l, (-s * (b[0] - a[0])) / l];
-  });
-  let run = 0;
-  for (let i = 0; i < n; i++) {
-    const [a, b] = [ring[i], ring[(i + 1) % n]];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    // Round a curve the facing turns with it; at a corner it doesn't.
-    const at = (j: number): V3 => {
-      const [p, q] = [out[i], out[(j + n) % n]];
-      return p[0] * q[0] + p[1] * q[1] > 0.9 ? [p[0] + q[0], 0, p[1] + q[1]] : [p[0], 0, p[1]];
-    };
-    const [na, nb] = [at(i - 1), at(i + 1)];
-    const k = g.v([a[0], GROUND_Y, a[1]], na, white, M.cut, run, 0);
-    g.v([b[0], GROUND_Y, b[1]], nb, white, M.cut, run + l, 0);
-    g.v([b[0], GROUND_Y - thick, b[1]], nb, white, M.cut, run + l, 1);
-    g.v([a[0], GROUND_Y - thick, a[1]], na, white, M.cut, run, 1);
-    g.q(k, k + 1, k + 2, k + 3);
-    run += l;
-  }
-
-  // What it stands on casts no shadow itself.
-  const field = g.ni;
+  // What it lies on casts no shadow itself.
   const R = yard.reach * 1.6;
   const k = g.nv;
-  for (const [x, z] of [[-R, -R], [R, -R], [R, R], [-R, R]]) g.v([x, GROUND_Y - thick, z], [0, 1, 0], white, M.field);
+  for (const [x, z] of [[-R, -R], [R, -R], [R, R], [-R, R]]) g.v([x, GROUND_Y - deep, z], [0, 1, 0], [1, 1, 1], M.field);
   g.q(k, k + 1, k + 2, k + 3);
+
+  // Each band a hair over the last, and painted out from the middle after it.
+  const paint = g.ni;
+  const [cx, cz] = ring.reduce((t, p) => [t[0] + p[0] / ring.length, t[1] + p[1] / ring.length], [0, 0]);
+  let turn = -1;
+  bands.forEach((b, i) => {
+    if (b.c !== bands[i - 1]?.c) turn++;
+    g.from = spreads(cx, cz, turn * 0.09);
+    const y = GROUND_Y - deep * (1 - (i + 1) / bands.length);
+    fill(g, b.ring, 1e9, (x, z) => ({ p: [x, y, z], n: [0, 1, 0], c: b.c }), M.paint);
+  });
+  g.from = STANDS;
 
   const roofs = g.ni;
   houses.forEach((b, i) => addPlainRoof(g, b, buildingAt(i)));
 
   let along: XZ = [1, 0];
   let longest = 0;
-  const walls = houses.length ? houses.flatMap((b) => wallsOf(b.outline).map((w) => ({ l: w.len, u: w.u }))) : ring.map((a, i) => ({ l: Math.hypot(ring[(i + 1) % n][0] - a[0], ring[(i + 1) % n][1] - a[1]), u: [-out[i][1], out[i][0]] }));
-  for (const w of walls) if (w.l > longest) [longest, along] = [w.l, [w.u[0], w.u[1]]];
-  return { mesh: g, field, roofs, along };
+  for (const r of houses.length ? houses.map((b) => b.outline) : [ring])
+    for (const w of wallsOf(r)) if (w.len > longest) [longest, along] = [w.len, [w.u[0], w.u[1]]];
+  return { mesh: g, paint, roofs, along };
 }
 
 /* ── Shaders ─────────────────────────────────────────────────────── */
@@ -165,16 +115,8 @@ void main(){
   // a brush's unevenness, broad and barely there
   float b=vn(W*.55+3.)*.55+vn(W*1.7)*.45,m=max(length(dFdx(W)),length(dFdy(W)));
   vec3 A=pow(vC,vec3(1./2.2)),c=A; float body=mix(.984,1.014,b);
-  if(vM==${M.block}){
-    c=${rgb("#f5dcb4")};
-    // a few stones, as dots
-    vec2 q=W.xz/.62,i=floor(q),h=fract(sin(vec2(dot(i,vec2(127.1,311.7)),dot(i,vec2(269.5,183.3))))*43758.5453),d=(fract(q)-.2-.6*h)*.62; float r=mix(.014,.034,fract(h.x*7.3)),e=max(m,1e-4);
-    c=mix(c,h.y<.6?${rgb("#dfae84")}:${rgb("#fff3da")},step(.45,fract(h.y*9.1))*(1.-smoothstep(r-e,r+e,length(d)))*clamp(1.8-e/r*.8,0.,1.));
-  } else if(vM==${M.cut}){
-    // the cut side, in bands
-    float t=vA.y+(vn(vec3(vA.x*.22,1.,2.))-.5)*.20+(vn(vec3(vA.x*.9,4.,2.))-.5)*.05,e=max(fwidth(t),1e-4)*.7;
-    c=${rgb("#f0c795")}; c=mix(c,${rgb("#d9734e")},smoothstep(.13-e,.13+e,vA.y)); c=mix(c,${rgb("#eba878")},smoothstep(.40-e,.40+e,t)); c=mix(c,${rgb("#c4573f")},smoothstep(.53-e,.53+e,t)); c=mix(c,${rgb("#93404a")},smoothstep(.84-e,.84+e,t));
-    face=.35+.65*face;
+  if(vM==${M.paint}){
+    // as it is
   } else if(vM>=16){
     vec4 ph=uPh[vM-16]; vec3 mean=vec3(.60,.50,.40); bool rim=vA.x>500.,lawn=${at("yard_turf")}; vec2 uv=W.xz/ph.y;
     if(ph.x>=0.) mean=textureLod(uPhoto,vec3(uv,ph.x),9.).rgb;
