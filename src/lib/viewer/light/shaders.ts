@@ -37,13 +37,13 @@ void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p*.5+.
 
 export const DEPTH_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; uniform mat4 uVP;
-void main(){ vec3 p=placed(aP); gl_Position=uVP*vec4(p,1.); }`;
+void main(){ vec3 n=vec3(0.),p=placed(aP,n); gl_Position=uVP*vec4(p,1.); }`;
 export const DEPTH_FS = HEAD + `void main(){}`;
 
 /** The same for the ground, which a pool is cut out of. */
 export const CUT_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; uniform mat4 uVP; out vec2 vG;
-void main(){ vec3 p=placed(aP); vG=p.xz; gl_Position=uVP*vec4(p,1.); }`;
+void main(){ vec3 n=vec3(0.),p=placed(aP,n); vG=p.xz; gl_Position=uVP*vec4(p,1.); }`;
 export const CUT_FS = HEAD + MASK + `in vec2 vG;
 void main(){ vec2 d=dug(vG); if(max(d.r,d.g)>.5) discard; }`;
 
@@ -107,12 +107,16 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 uniform mat4 uVP; uniform sampler2D uE; uniform float uEk,uSeal,uDrop;
 out vec3 vP,vN,vC,vE,vR; out vec2 vA; flat out int vM;
 void main(){
-  vec3 p=placed(aP); vP=p; vR=uT<50.&&aO.w>1.5&&aO.w<3.5?p:aP; vN=aN; vC=pow(aC.rgb,vec3(2.2)); vM=int(aC.a*255.+.5); vA=aA; if(vM==10) vA.y-=uDrop;
-  if(uT<50.&&aO.w>3.5&&aO.w<4.5&&aO.y>.5){ vM=1; vC=vec3(.66,.58,.48); }
-  // and a tiled roof is bare boards till its tiles are on
-  if(uT<50.&&aO.w>5.5&&aO.w<6.5&&vM==2){ vM=5; vC=vec3(.46,.35,.24); }
+  vec3 n=aN,p=placed(aP,n); vP=p; vR=uT<50.&&aO.w>1.5&&aO.w<3.5?p:aP; vN=n; vC=pow(aC.rgb,vec3(2.2)); vM=int(aC.a*255.+.5); vA=aA; if(vM==10) vA.y-=uDrop;
+  if(uT<50.){
+    // A tiled roof is bare boards till its tiles are on, and a wall's blocks
+    // are each their own till they're one wall.
+    int kind=int(aO.w); if(kind==11&&vM==2){ vM=5; vC=vec3(.46,.35,.24); }
+    if(kind==8) vC*=mix(.80+.34*chance(aO.xy+fract(aO.w)*7.),1.,uDone);
+  }
   vE=texelFetch(uE,ivec2(gl_VertexID%1024,gl_VertexID/1024),0).rgb*uEk;
-  if(uSeal<1.){ vec3 s=vec3(0.); for(int i=0;i<12;i++){ float y=(float(i)+.5)/12.,a=float(i)*2.39996+.4,q=sqrt(1.-y*y); vec3 d=vec3(q*cos(a),y,q*sin(a)); s+=max(0.,dot(aN,d))*sky(d); } vE=mix(s/6.,vE,uSeal); }
+  float seal=aO.z<0.?0.:uSeal;
+  if(seal<1.){ vec3 s=vec3(0.); for(int i=0;i<12;i++){ float y=(float(i)+.5)/12.,a=float(i)*2.39996+.4,q=sqrt(1.-y*y); vec3 d=vec3(q*cos(a),y,q*sin(a)); s+=max(0.,dot(n,d))*sky(d); } vE=mix(s/6.,vE,seal); }
   gl_Position=uVP*vec4(p,1.);
 }`;
 

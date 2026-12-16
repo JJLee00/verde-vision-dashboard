@@ -18,7 +18,7 @@ import { clamp, cross, dot, norm, rng, type Mesh, type V3 } from "./mesh";
 import * as DESERT from "./desert";
 import { paintGround, placeOf, type Painted } from "./desert-ground";
 import * as PENCIL from "./pencil";
-import { filled, RISEN, running, settled, STILL } from "./rise";
+import { filled, running, settled, stepsOf, STILL, wayOf, type Way } from "./rise";
 import * as GLSL from "./shaders";
 import type { XZ } from "./shape";
 import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
@@ -748,18 +748,22 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       go();
       clock = was;
     };
+    /** How far a wall's blocks have closed up into one. */
+    const closed = () => clamp((clock - stepsOf(wayOf(shown)).done + 0.7) / 0.6, 0, 1);
     /** Their depth alone: the ground with its pools cut out, then the rest. */
     const solid = (vp: M4, list: Part[]) => {
       if (list.includes("ground")) {
         gl.useProgram(P.cut.p);
         gl.uniformMatrix4fv(P.cut.u.uVP, false, vp);
         gl.uniform1f(P.cut.u.uT, clock);
+        gl.uniform1f(P.cut.u.uDone, closed());
         mask(P.cut, 5);
         drawParts(["ground"], { casting: vp === svp });
       }
       gl.useProgram(P.depth.p);
       gl.uniformMatrix4fv(P.depth.u.uVP, false, vp);
       gl.uniform1f(P.depth.u.uT, clock);
+      gl.uniform1f(P.depth.u.uDone, closed());
       drawParts(list.filter((k) => k !== "ground"));
     };
 
@@ -1050,7 +1054,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       bind(main, "uE", 0, tE);
       gl.uniform1f(u.uEk, K ? 1 / K : 0);
       gl.uniform1f(u.uT, clock);
-      gl.uniform1f(u.uSeal, clock === STILL ? 1 : settled(clock));
+      gl.uniform1f(u.uDone, closed());
+      gl.uniform1f(u.uSeal, clock === STILL ? 1 : settled(clock, wayOf(shown)));
       gl.uniform1f(u.uDrop, drop());
       shadowOf(main, taps, 1);
       mask(main, 5);
@@ -1310,6 +1315,14 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       bakeStep,
       cast,
       relight,
+      /** The houses there, going up another way. The light on them stands. */
+      goUp(way: Way) {
+        for (const k of ["walls", "roofs"] as const) {
+          if (!meshes[k]?.goUp(way) || !vao) continue;
+          gl.bindBuffer(gl.ARRAY_BUFFER, bufs[4]);
+          gl.bufferSubData(gl.ARRAY_BUFFER, place[k].v0 * 16, meshes[k].o.subarray(0, meshes[k].nv * 4));
+        }
+      },
       /** Draws the yard as it is `t` seconds into building itself. */
       riseTo(t: number) {
         clock = t;
@@ -1422,6 +1435,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   };
   /** The look changed under the same yard. */
   const anew = () => {
+    stage?.goUp(wayOf(shown));
     layBase();
     stage?.recast();
     castKey = "";
@@ -1470,7 +1484,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       dirty = false;
       const recut = layBase();
       if (walls !== wallKey || roofs !== roofKey || shadowsDue) {
-        st.setHouses(buildHouses(list, lite, { walls: walls !== wallKey, roofs: roofs !== roofKey }));
+        st.setHouses(buildHouses(list, lite, { walls: walls !== wallKey, roofs: roofs !== roofKey }, wayOf(shown)));
         linesDue = true;
         [wallKey, roofKey] = [walls, roofs];
         shadowsDue = false;
@@ -1576,7 +1590,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       });
     },
     rise(t) {
-      risen = t < RISEN ? t : STILL;
+      risen = t < stepsOf(wayOf(shown)).done ? t : STILL;
     },
     gpu,
     resize(w, h, s) {

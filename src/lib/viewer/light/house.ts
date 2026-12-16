@@ -4,14 +4,13 @@
 
 import { SIZES, standing, wallsOf, type HouseLook, type OpeningKind, type Wall, type XZ } from "@/lib/house/look";
 import { add, clamp, cross, hex, lerp, M, Mesh, mix, mul, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
-import { lowers, drops, rises, ROOF_AFTER, STANDS, TILES_AFTER, TILES_UP } from "./rise";
+import { boards, drops, hinges, lands, LAST, lids, PITCH, rains, slots, STANDS, stepsOf, tumbles, type Rise, type Rising, type Way } from "./rise";
 import { roofOver, type Roof } from "./roof";
-import { areaOf, fill, offset } from "./shape";
+import { areaOf, fill, offset, within } from "./shape";
 
 const Y: V3 = [0, 1, 0];
-/** How round a corner is, how steep a roof, and how far its eaves reach. */
+/** How round a corner is, and how far a roof's eaves reach. */
 const ROUND = 0.07;
-const PITCH = 0.4;
 const EAVES = 0.5;
 /** The low wall round a flat roof stands this far over its ceiling. */
 const PARAPET = 0.36;
@@ -74,8 +73,11 @@ export const wallTop = (b: Building) => b.height + (b.look.roof === "flat" ? PAR
 
 /* ── Walls ───────────────────────────────────────────────────────── */
 
-/** `at` is when it starts up out of the ground, as the yard builds itself. */
-export function addWalls(g: Mesh, b: Building, at = 0) {
+/** The blocks a wall goes up in, about this long and this high. */
+const BLOCK = [1.02, 0.62];
+
+/** `due` is when its turn comes, as the yard builds itself. */
+export function addWalls(g: Mesh, b: Building, due = 0) {
   const walls = wallsOf(b.outline);
   if (walls.length < 3) return;
   const framed = roofFor(b);
@@ -118,8 +120,30 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
       gables.set(f.edge, (u) => H + Math.max(0.02, peak * Math.min(u / Math.max(at, 0.1), (w.len - u) / Math.max(w.len - at, 0.1))) + 0.02);
     }
 
+  /* how each part of it goes up: along the house from its first corner */
+  const round = walls.reduce((t, w) => t + w.len, 0);
+  const along = (i: number, u: number) => (walls.slice(0, i).reduce((t, w) => t + w.len, 0) + clamp(u, 0, walls[i].len)) / round;
+  const rows = Math.max(3, Math.round(top / BLOCK[1]));
+  const high = top / rows;
+  /** With the rest of its wall, unless the wall's going up in blocks. */
+  const wallUp = (i: number, way: Way, body: boolean) => {
+    const w = walls[i];
+    const at = due + stepsOf(way).walls;
+    return way === "fold"
+      ? hinges(w.a, w.out, at + 0.5 + (i / (n - 1)) * 0.4, (i % 5) * 0.014, body)
+      : lands([(w.a[0] + w.b[0]) / 2, 0.2, (w.a[1] + w.b[1]) / 2], at + (i / n) * (stepsOf(way).wallsFor - 0.65), body);
+  };
+  /** One block of it, from its middle and how far along its wall that is. */
+  const blockUp = (i: number, mid: V3, u: number, body = false): Rising => {
+    const row = clamp(Math.floor(mid[1] / high), 0, rows + 4);
+    const { walls: first, wallsFor } = stepsOf("blocks");
+    const at = due + first + ((wallsFor - 0.95) * row) / (rows - 1) + along(i, u) * 0.34 + noise(mid[0] * 3.1, mid[1] * 2.3, mid[2] * 3.7) * 0.07;
+    return (way) => (way === "blocks" ? tumbles(mid, Math.max(0.05, at), body) : wallUp(i, way, body));
+  };
+  /** Its doors and windows, once there's a hole for them. */
+  const openUp = (i: number, mid: V3, u: number): Rising => (way) => (way === "fold" ? wallUp(i, way, false) : slots(mid, walls[i].out, due + stepsOf(way).open + along(i, u) * 0.35));
+
   walls.forEach((w, i) => {
-    g.from = rises(topOf(b), at);
     const N: V3 = [w.out[0], 0, w.out[1]];
     const U: V3 = [w.u[0], 0, w.u[1]];
     const o: V3 = [w.a[0], 0, w.a[1]];
@@ -127,22 +151,68 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
       const p = add(add(o, U, u), Y, v);
       return add(p, N, d + wob(p));
     };
-    const patch = (u0: number, u1: number, bot: () => number, up: (u: number) => number, rows = 0) => {
+    /** The blocks at its start, for the corner there to go up with. */
+    const first: { y: number; from: Rising }[] = [];
+    const patch = (u0: number, u1: number, bot: () => number, up: (u: number) => number, steps = 0) => {
       if (u1 - u0 < 1e-4) return;
-      const mid = (u0 + u1) / 2;
-      g.grid(
-        Math.max(1, Math.ceil((u1 - u0) / 0.16)),
-        rows || Math.max(1, Math.ceil((up(mid) - bot()) / 0.16)),
-        (p, q) => {
-          const u = lerp(u0, u1, p);
-          const v = lerp(bot(), up(u), q);
+      const [y0, y1] = [bot(), up((u0 + u1) / 2)];
+      const [nu, nv] = [Math.max(1, Math.ceil((u1 - u0) / 0.16)), steps || Math.max(1, Math.ceil((y1 - y0) / 0.16))];
+      const spot = (x: number, y: number): [u: number, v: number] => {
+        const u = lerp(u0, u1, x / nu);
+        return [u, lerp(y0, up(u), y / nv)];
+      };
+      // Each point of its face is worked out once: blocks share their edges.
+      const face: { p: V3; n: V3; c: V3 }[] = [];
+      const dot = (x: number, y: number) =>
+        (face[y * (nu + 1) + x] ??= (() => {
+          const [u, v] = spot(x, y);
           const e = 0.06;
           const A = P(u, v);
           const f = norm(cross(sub(P(u + e, v), P(u - e, v)), sub(P(u, v + e), P(u, v - e))));
           return { p: A, n: f[0] * N[0] + f[2] * N[2] < 0 ? mul(f, -1) : f, c: coat(A[1], A[0] + A[2]) };
-        },
-        M.stucco,
-      );
+        })());
+      /** One block: its face, and plain sides and a back till it's down. */
+      const block = (i0: number, i1: number, j0: number, j1: number, starts: boolean) => {
+        const [u, v] = spot((i0 + i1) / 2, (j0 + j1) / 2);
+        const mid = P(u, v, -0.13);
+        g.from = blockUp(i, mid, u);
+        if (starts) first.push({ y: v, from: blockUp(i, mid, u) });
+        g.grid(i1 - i0, j1 - j0, (p, q) => dot(i0 + Math.round(p * (i1 - i0)), j0 + Math.round(q * (j1 - j0))), M.stucco);
+        g.from = blockUp(i, mid, u, true);
+        const c = shade(coat(mid[1], mid[0] + mid[2]), 0.95);
+        const front = (x: number, y: number) => add(dot(x, y).p, N, -0.008);
+        // Its back's kept clear of the next wall's.
+        const inner = Math.min(0.25, w.len / 2);
+        const back = (x: number, y: number) => {
+          const [u, v] = spot(x, y);
+          return add(add(add(o, U, clamp(u, inner, w.len - inner)), Y, v), N, -0.26);
+        };
+        // Round it from corner to corner; a gable's top isn't straight.
+        const edge: [x: number, y: number, n: V3][] = [[i0, j0, [0, -1, 0]], [i1, j0, U]];
+        for (let x = i1; x > i0; x = steps ? x - 1 : i0) edge.push([x, j1, Y]);
+        edge.push([i0, j1, mul(U, -1)]);
+        edge.forEach(([x, y, n], k) => {
+          const [x1, y1] = edge[(k + 1) % edge.length];
+          const [a, b, d, e] = [front(x, y), front(x1, y1), back(x1, y1), back(x, y)].map((p) => g.v(p, n, c, M.stucco));
+          g.q(a, b, d, e);
+        });
+        const ring = edge.map(([x, y]) => g.v(back(x, y), mul(N, -1), c, M.stucco));
+        for (let k = 2; k < ring.length; k++) g.t(ring[0], ring[k - 1], ring[k]);
+      };
+      // Cut into blocks along its own lines, so it's the same wall once
+      // they're down. Rows are level all round the house, bar a sliver.
+      const levels = [0];
+      for (let y = high; y < y1 - 0.24; y += high) if (y > y0 + 0.24) levels.push(Math.round(((y - y0) / (y1 - y0)) * nv));
+      levels.push(nv);
+      const many = Math.max(1, Math.round((u1 - u0) / BLOCK[0]));
+      for (let j = 1; j < levels.length; j++) {
+        const [j0, j1] = [levels[j - 1], levels[j]];
+        const half = many > 1 && (Math.round(spot(0, j0)[1] / high) + i) % 2 !== 0;
+        const stops = [0];
+        for (let x = half ? 0.5 : 1; x < many; x++) stops.push(Math.round((x / many) * nu));
+        stops.push(nu);
+        for (let k = 1; k < stops.length; k++) if (stops[k] > stops[k - 1] && j1 > j0) block(stops[k - 1], stops[k], j0, j1, u0 === from && k === 1);
+      }
     };
     const R = 0.035;
     const foot = () => -0.1;
@@ -157,6 +227,7 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
       patch(a, c, () => k.top + R, head);
       if (k.foot > 0) patch(a, c, foot, () => k.foot - R);
       u = c;
+      g.from = openUp(i, add(o, U, q.at), q.at);
       reveal(g, k, q.at, P, N, U, (A) => shade(coat(A[1], A[0] + A[2]), 0.97));
       const at = (x: number, v: number, d: number) => add(add(add(o, U, q.at + x), Y, v), N, d);
       addOpening(g, q.kind, at, [U, Y, N], N, wallC);
@@ -171,21 +242,30 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
       const c: V3 = [w.a[0] + w.u[0] * take - w.out[0] * r, 0, w.a[1] + w.u[1] * take - w.out[1] * r];
       const a0 = Math.atan2(p.out[1], p.out[0]);
       const turn = Math.atan2(p.out[0] * w.out[1] - p.out[1] * w.out[0], p.out[0] * w.out[0] + p.out[1] * w.out[1]);
-      g.grid(
-        5,
-        Math.ceil(top / 0.16),
-        (s, v) => {
-          const t = a0 + turn * s;
-          const m: V3 = [Math.cos(t), 0, Math.sin(t)];
-          const q: V3 = [c[0] + m[0] * r, lerp(-0.1, top, v), c[2] + m[2] * r];
-          return { p: add(q, m, wob(q)), n: m, c: coat(q[1], q[0] + q[2]) };
-        },
-        M.stucco,
-      );
+      // As much of it with each block as that stands beside.
+      const nv = Math.ceil(top / 0.16);
+      const beside = first.filter((f) => f.y < top);
+      const stops = [0, ...beside.slice(1).map((f, k) => Math.round((((beside[k].y + f.y) / 2 + 0.1) / (top + 0.1)) * nv)), nv];
+      beside.forEach((f, k) => {
+        const [j0, j1] = [stops[k], stops[k + 1]];
+        if (j1 <= j0) return;
+        g.from = f.from;
+        g.grid(
+          5,
+          j1 - j0,
+          (s, v) => {
+            const t = a0 + turn * s;
+            const m: V3 = [Math.cos(t), 0, Math.sin(t)];
+            const q: V3 = [c[0] + m[0] * r, lerp(-0.1, top, lerp(j0, j1, v) / nv), c[2] + m[2] * r];
+            return { p: add(q, m, wob(q)), n: m, c: coat(q[1], q[0] + q[2]) };
+          },
+          M.stucco,
+        );
+      });
     }
     // Something solid behind, so no light leaks through a window's frame.
     const dark = hex("#4a3a36");
-    g.from = rises(topOf(b), at, true);
+    g.from = LAST;
     g.grid(
       Math.max(1, Math.ceil(w.len / 0.8)),
       3,
@@ -194,8 +274,12 @@ export function addWalls(g: Mesh, b: Building, at = 0) {
     );
   });
 
-  g.from = rises(topOf(b), at);
-  if (!framed) addParapet(g, walls, bend, top, H, coat, wob);
+  if (!framed)
+    addParapet(g, walls, bend, top, H, coat, wob, (i, mid) => {
+      const w = walls[i];
+      const u = (mid[0] - w.a[0]) * w.u[0] + (mid[2] - w.a[1]) * w.u[1];
+      return blockUp(i, mid, u);
+    });
   g.from = STANDS;
 }
 
@@ -309,6 +393,7 @@ function addParapet(
   H: number,
   coat: (y: number, x: number) => V3,
   wob: (p: V3) => number,
+  up: (wall: number, mid: V3) => Rising,
 ) {
   const n = walls.length;
   const [r, T] = [0.09, 0.28];
@@ -326,7 +411,7 @@ function addParapet(
     const k = 1 / Math.max(1 + p.out[0] * w.out[0] + p.out[1] * w.out[1], 0.3);
     return [w.a[0] - (p.out[0] + w.out[0]) * k * d, w.a[1] - (p.out[1] + w.out[1]) * k * d];
   };
-  type Spot = { at: (d: number) => XZ; out: XZ };
+  type Spot = { at: (d: number) => XZ; out: XZ; wall: number };
   const path: Spot[] = [];
   walls.forEach((w, i) => {
     const { take, r: round } = bend[i];
@@ -338,14 +423,15 @@ function addParapet(
       for (let k = 0; k < 6; k++) {
         const a = a0 + (turn * k) / 5;
         const out: XZ = [Math.cos(a), Math.sin(a)];
-        path.push({ out, at: (d) => (d < round ? [c[0] + out[0] * (round - d), c[1] + out[1] * (round - d)] : inner(i, d)) });
+        path.push({ wall: i, out, at: (d) => (d < round ? [c[0] + out[0] * (round - d), c[1] + out[1] * (round - d)] : inner(i, d)) });
       }
-    } else path.push({ out: p.out, at: (d) => inner(i, d) }, { out: w.out, at: (d) => inner(i, d) });
+    } else path.push({ wall: i, out: p.out, at: (d) => inner(i, d) }, { wall: i, out: w.out, at: (d) => inner(i, d) });
     const next = bend[(i + 1) % n].take;
     const steps = Math.ceil((w.len - take - next) / 0.16);
     for (let k = 1; k < steps; k++) {
       const u = lerp(take, w.len - next, k / steps);
       path.push({
+        wall: i,
         out: w.out,
         at: (d) => {
           // Along the wall, kept between its two corners as they close in.
@@ -358,31 +444,46 @@ function addParapet(
       });
     }
   });
-  path.push(path[0]);
-  g.grid(
-    path.length - 1,
-    rows.length - 1,
-    (u, v) => {
-      const s = path[Math.round(u * (path.length - 1))];
-      const q = rows[Math.round(v * (rows.length - 1))];
-      const [x, z] = s.at(q[0]);
-      const m = norm([s.out[0] * q[2], q[3], s.out[1] * q[2]]);
-      const [fx, fz] = s.at(0);
-      return { p: add([x, q[1], z], m, wob([fx, q[1], fz])), n: m, c: coat(q[1], fx + fz) };
-    },
-    M.stucco,
-  );
+  path.push({ ...path[0], wall: -1 });
+  // Each wall's run of it, in pieces as long as a block.
+  for (let a = 0; a < path.length - 1; ) {
+    const wall = path[a].wall;
+    const end = path.findIndex((s, k) => k > a && s.wall !== wall);
+    const many = Math.max(1, Math.round(((end - a) * 0.16) / BLOCK[0]));
+    for (let k = 0; k < many; k++) {
+      const [k0, k1] = [0, 1].map((e) => Math.round(lerp(a, end, (k + e) / many)));
+      const [x, z] = path[Math.round((k0 + k1) / 2)].at(T / 2);
+      g.from = up(wall, [x, top + 0.05, z]);
+      g.grid(
+        k1 - k0,
+        rows.length - 1,
+        (u, v) => {
+          const s = path[Math.round(lerp(k0, k1, u))];
+          const q = rows[Math.round(v * (rows.length - 1))];
+          const [x, z] = s.at(q[0]);
+          const m = norm([s.out[0] * q[2], q[3], s.out[1] * q[2]]);
+          const [fx, fz] = s.at(0);
+          return { p: add([x, q[1], z], m, wob([fx, q[1], fz])), n: m, c: coat(q[1], fx + fz) };
+        },
+        M.stucco,
+      );
+    }
+    a = end;
+  }
 }
 
 /* ── Roof ────────────────────────────────────────────────────────── */
 
+/** Let down whole, about the building's middle. */
+const roofDown = (b: Building, due: number): ((way: Way) => Rise) => {
+  const [x, z] = [0, 1].map((k) => b.outline.reduce((t, p) => t + p[k], 0) / b.outline.length);
+  return (way) => (way === "blocks" ? boards : lands)([x, b.height, z], due + stepsOf(way).roof);
+};
+
 /** `fine` is how many sides a round tile is drawn with, and `due` when the
- *  walls under it start up as the yard builds itself. */
+ *  house's turn comes as the yard builds itself. */
 export function addRoof(g: Mesh, b: Building, fine: number, due = 0) {
-  const n = b.outline.length;
-  const frame = lowers(b.outline.reduce((t, p) => t + p[0], 0) / n, b.outline.reduce((t, p) => t + p[1], 0) / n, due + ROOF_AFTER);
-  g.from = frame;
-  roofOn(g, b, fine, due + TILES_AFTER, frame);
+  roofOn(g, b, fine, due);
   g.from = STANDS;
 }
 
@@ -390,8 +491,7 @@ export function addRoof(g: Mesh, b: Building, fine: number, due = 0) {
  *  board's thickness. Where each spot is on its slope, along the eave and up
  *  from it, goes with it. */
 export function addPlainRoof(g: Mesh, b: Building, due = 0) {
-  const n = b.outline.length;
-  g.from = lowers(b.outline.reduce((t, p) => t + p[0], 0) / n, b.outline.reduce((t, p) => t + p[1], 0) / n, due + ROOF_AFTER);
+  g.from = roofDown(b, due);
   const col = hex(b.look.tile);
   const framed = roofFor(b);
   if (!framed) {
@@ -442,15 +542,27 @@ export function addPlainRoof(g: Mesh, b: Building, due = 0) {
   g.from = STANDS;
 }
 
-function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["from"]) {
+function roofOn(g: Mesh, b: Building, fine: number, due: number) {
+  const whole = roofDown(b, due);
   const framed = roofFor(b);
   const base = paint(b.look.tile, 1.08);
   const H = b.height;
   if (!framed) {
     const c = mix(base, hex("#d8c8ae"), 0.22);
-    const ring = wallsOf(b.outline).map((w) => w.a);
-    if (ring.length < 3) return;
-    fill(g, offset(ring, -0.2), 0.5, (x, z) => ({ p: [x, H + 0.09 + noise(x * 0.6, 1, z * 0.6) * 0.006, z], n: Y, c: mix(c, shade(c, 0.84), noise(x * 0.7, 2, z * 0.7) * 0.5 + 0.5) }), M.stucco);
+    const walls = wallsOf(b.outline);
+    if (walls.length < 3) return;
+    // In two halves, for shutting like a box: either side of the middle,
+    // along its longest wall.
+    const ring = offset(walls.map((w) => w.a), -0.2);
+    const { out } = walls.reduce((a, w) => (w.len > a.len ? w : a));
+    const far = ring.map((p) => p[0] * out[0] + p[1] * out[1]);
+    const [near, off] = [Math.max(...far), Math.min(...far)];
+    for (const side of [1, -1]) {
+      const n = mul(out, side);
+      const edge = side > 0 ? near : -off;
+      g.from = (way) => (way === "fold" ? lids(mul(n, edge), n, H + 0.09, due + stepsOf(way).roof, true) : whole(way));
+      fill(g, within(ring, mul(n, -1), (-(near + off) / 2) * side), 0.5, (x, z) => ({ p: [x, H + 0.09 + noise(x * 0.6, 1, z * 0.6) * 0.006, z], n: Y, c: mix(c, shade(c, 0.84), noise(x * 0.7, 2, z * 0.7) * 0.5 + 0.5) }), M.stucco);
+    }
     return;
   }
   const r = rng(3);
@@ -475,7 +587,8 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
 
   // Tiles go on from the eaves up, near enough a row at a time.
   const ridge = Math.max(0.1, ...roof.faces.flatMap((f) => f.pts.map((p) => p.up))) / cs;
-  const laidAt = (s: number, i: number, j: number) => due + TILES_UP * clamp(s / ridge, 0, 1) + (((i * 73 + j * 151) % 97) / 97) * 0.1;
+  const { tiles, tilesFor } = stepsOf("blocks");
+  const laidAt = (s: number, i: number, j: number) => due + tiles + tilesFor * clamp(s / ridge, 0, 1) + (((i * 73 + j * 151) % 97) / 97) * 0.1;
 
   for (const f of roof.faces) {
     if (f.gable) continue;
@@ -488,6 +601,8 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
     const inn: V3 = [-u[2], 0, u[0]];
     const d: V3 = norm([inn[0] * cs, sn, inn[2] * cs]);
     const N: V3 = norm([-inn[0] * sn, cs, -inn[2] * sn]);
+    /** With the rest of the slope, or else as it would. */
+    const slopeUp = (or: (way: Way) => Rise): Rising => (way) => (way === "fold" ? lids([o[0], o[2]], [-inn[0], -inn[2]], eaveY, due + stepsOf(way).roof) : or(way));
     // Its outline as laid out flat: along the eave, and up the slope.
     const flat: XZ[] = f.pts.map((p) => [(p.x - o[0]) * u[0] + (p.z - o[2]) * u[2], p.up / cs]);
     const [a0, a1] = [Math.min(...flat.map((p) => p[0])), Math.max(...flat.map((p) => p[0]))];
@@ -566,12 +681,12 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
         const yaw = (r() - 0.5) * 0.035;
         if (s + course + 0.08 < bottom) continue;
         const mid = at(uc, s + course / 2, 0);
-        g.from = drops(mid[0], mid[2], laidAt(s, i, j));
+        g.from = slopeUp((way) => (way === "blocks" ? rains(mid, laidAt(s, i, j)) : whole(way)));
         tile(uc + jig, s, course + 0.085, R, R * 0.84, true, c, seed, sag, yaw);
         if (i < nc - 1) tile(uc + span / 2, s, course + 0.05, R * 1.06, R * 0.98, false, under, seed, 0, 0);
       }
     }
-    g.from = frame;
+    g.from = slopeUp(whole);
     // The deck under them, and the board along the eave.
     for (const [h, side] of [[-0.085, 1], [-0.15, -1]])
       fill(
@@ -585,6 +700,8 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
   }
 
   // Ridge tiles, each lapping the last; and the boards up a gable's edge.
+  // On a roof that's shut like a box, they go on one by one after.
+  const after = (mid: V3, far: number) => drops(mid[0], mid[2], due + stepsOf("fold").tiles + stepsOf("fold").tilesFor * far);
   const spot = (p: { x: number; z: number; up: number }, lift: number): V3 => [p.x, eaveY + p.up * PITCH + lift, p.z];
   for (const s of roof.seams) {
     if (s.kind !== "ridge") continue;
@@ -602,7 +719,7 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
       const yaw = (r() - 0.5) * 0.04;
       const R = 0.118 * big;
       const mid = add(at, dir, L / k / 2);
-      g.from = drops(mid[0], mid[2], laidAt((mid[1] - eaveY) / sn, i, 0) + 0.06);
+      g.from = (way) => (way === "fold" ? after(mid, i / k) : way === "blocks" ? rains(mid, laidAt((mid[1] - eaveY) / sn, i, 0) + 0.06) : whole(way));
       g.grid(
         fine + 1,
         1,
@@ -631,7 +748,6 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
       );
     }
   }
-  g.from = frame;
   for (const f of roof.faces) {
     if (!f.gable) continue;
     const tip = spot(f.pts[2], 0);
@@ -641,7 +757,9 @@ function roofOn(g: Mesh, b: Building, fine: number, due: number, frame: Mesh["fr
       const dir = norm(sub(tip, a));
       const out = norm(cross(dir, Y));
       const n = norm(cross(out, dir));
-      g.box(add(add(a, dir, L / 2), n, -0.06), [0.022, L / 2, 0.095], [out, dir, n], 0.012, M.wood, hex("#5e5149"), { cuts: [0, Math.ceil(L / 0.5), 0], a: 2.5 });
+      const mid = add(a, dir, L / 2);
+      g.from = (way) => (way === "fold" ? after(mid, 0) : whole(way));
+      g.box(add(mid, n, -0.06), [0.022, L / 2, 0.095], [out, dir, n], 0.012, M.wood, hex("#5e5149"), { cuts: [0, Math.ceil(L / 0.5), 0], a: 2.5 });
     }
   }
 }

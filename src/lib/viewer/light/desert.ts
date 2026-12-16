@@ -13,7 +13,7 @@ import { PLUM } from "./desert-plant";
 import { addPlainRoof, type Building } from "./house";
 import { M, Mesh } from "./mesh";
 import { rgb } from "./pencil-plant";
-import { buildingAt, spreads, STANDS } from "./rise";
+import { buildingAt, spreads, STANDS, wayOf } from "./rise";
 import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
 import { fill, type XZ } from "./shape";
 import { GROUND_Y, PHOTOS, type LitYard } from "./yard";
@@ -24,7 +24,7 @@ import { GROUND_Y, PHOTOS, type LitYard } from "./yard";
  *  paint, and from `roofs` on, the roofs. `along` is which way the place
  *  runs: its longest wall. */
 export function buildBase({ ring }: Place, bands: Painted[], yard: LitYard, houses: Building[]): { mesh: Mesh; paint: number; roofs: number; along: XZ } {
-  const g = new Mesh(8000);
+  const g = new Mesh(8000, wayOf("desert"));
   const deep = 0.07;
 
   // What it lies on casts no shadow itself.

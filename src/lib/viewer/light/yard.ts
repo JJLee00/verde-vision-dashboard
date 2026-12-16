@@ -11,7 +11,7 @@ import { BUILDINGS, lookOf, type HouseLooks } from "@/lib/house/look";
 import type { Scene, SceneBasin } from "../scene";
 import { addRoof, addWalls, topOf, type Building } from "./house";
 import { add, clamp, cross, hex, lerp, M, Mesh, mix, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
-import { buildingAt, COPING_AT, COPING_ROUND, drops, lifts, marks, PAVE_OUT, POOL_AT, reachedAt, sinks, SPREAD, spreads, sprouts, STANDS, surfaceAt, WALLS_FOR, type Rise } from "./rise";
+import { buildingAt, COPING_AT, COPING_ROUND, drops, lifts, marks, PAVE_OUT, POOL_AT, reachedAt, sinks, SPREAD, spreads, sprouts, STANDS, surfaceAt, type Rise, type Way } from "./rise";
 import { area2, areaOf, contains, edgeDistance, fill, hull, offset, tidy, type XZ } from "./shape";
 
 export const FT = 0.3048;
@@ -85,10 +85,10 @@ export function buildingsOf(s: Pick<YardSource, "features">, mid: [number, numbe
 }
 
 /** Only the parts that are `due`. */
-export function buildHouses(list: Building[], lite: boolean, due: { walls: boolean; roofs: boolean }): { walls?: Mesh; roofs?: Mesh } {
+export function buildHouses(list: Building[], lite: boolean, due: { walls: boolean; roofs: boolean }, way: Way): { walls?: Mesh; roofs?: Mesh } {
   const out: { walls?: Mesh; roofs?: Mesh } = {};
-  if (due.walls) for (const [i, b] of ((out.walls = new Mesh(40000)), list).entries()) addWalls(out.walls, b, buildingAt(i));
-  if (due.roofs) for (const [i, b] of ((out.roofs = new Mesh(60000)), list).entries()) addRoof(out.roofs, b, lite ? 4 : 6, buildingAt(i));
+  if (due.walls) for (const [i, b] of ((out.walls = new Mesh(40000, way)), list).entries()) addWalls(out.walls, b, buildingAt(i));
+  if (due.roofs) for (const [i, b] of ((out.roofs = new Mesh(60000, way)), list).entries()) addRoof(out.roofs, b, lite ? 4 : 6, buildingAt(i));
   return out;
 }
 
@@ -159,7 +159,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   /* ── paving ── */
   const laid: XZ[][] = [];
   /** The plan's lines, and when each goes. */
-  const lines: [XZ[], number][] = [...holes.map((r): [XZ[], number] => [r, COPING_AT]), ...buildings.map((r, i): [XZ[], number] => [r, buildingAt(i) + WALLS_FOR / 2])];
+  const lines: [XZ[], number][] = [...holes.map((r): [XZ[], number] => [r, COPING_AT]), ...buildings.map((r, i): [XZ[], number] => [r, buildingAt(i) + 0.5])];
   let order = 0;
   /** `loose` is laid stone by stone; the rest is poured, or rolled out. */
   const lay = (pts: XZ[], photo: number, col: V3, loose: boolean, flush = false) => {

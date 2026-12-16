@@ -12,7 +12,7 @@ import { SIZES, standing, wallsOf } from "@/lib/house/look";
 import { roofEdges, wallTop, type Building } from "./house";
 import { add, mul, type V3 } from "./mesh";
 import { PAPER, rgb } from "./pencil-plant";
-import { buildingAt, COPING_AT, ROOF_AFTER, TILES_AFTER, TILES_UP, WALLS_FOR } from "./rise";
+import { buildingAt, COPING_AT, stepsOf, wayOf } from "./rise";
 import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
 import type { XZ } from "./shape";
 import type { LitYard } from "./yard";
@@ -86,29 +86,32 @@ export function ruledLines(yard: LitYard, houses: Building[]): Float32Array {
     else round(ring, -0.012, 0.45, 1.6, 0, 0.72);
   }
 
+  // A house's lines are drawn once what they run along is there.
+  const T = stepsOf(wayOf("pencil"));
   houses.forEach((b, i) => {
     const walls = wallsOf(b.outline);
     if (walls.length < 3) return;
     const due = buildingAt(i);
+    const up = due + T.wallsFor;
     const ring = walls.map((w) => w.a);
     const flat = b.look.roof === "flat";
     const top = flat ? wallTop(b) + 0.09 : b.height;
     round(ring, 0, 0.5, 2, 0, 0.85);
     // The setting out: the house's own lines carried on over the ground.
     round(ring, 0, 3.4, 1, 0, 0.3);
-    for (const c of ring) line([c[0], 0, c[1]], [c[0], top, c[1]], flat ? 0.42 : 0, 2.1, due + WALLS_FOR * 0.7, 0.9);
+    for (const c of ring) line([c[0], 0, c[1]], [c[0], top, c[1]], flat ? 0.42 : 0, 2.1, up - 0.2, 0.9);
     if (flat) {
-      round(ring, top, 0.85, 2.3, due + WALLS_FOR * 0.9, 0.94);
-      round(ring, top - 0.012, 1.5, 1, due + WALLS_FOR, 0.45);
+      round(ring, top, 0.85, 2.3, up + 0.15, 0.94);
+      round(ring, top - 0.012, 1.5, 1, up + 0.3, 0.45);
     } else
       for (const [p, q, eave] of roofEdges(b))
-        line(p, q, eave ? 0.5 : 0.2, eave ? 2.1 : 1.8, due + (eave ? ROOF_AFTER + 0.3 : TILES_AFTER + TILES_UP), eave ? 0.85 : 0.7);
+        line(p, q, eave ? 0.5 : 0.2, eave ? 2.1 : 1.8, due + (eave ? T.roof + 0.3 : T.tiles + T.tilesFor - 0.1), eave ? 0.85 : 0.7);
     for (const o of standing(walls, b.look.openings)) {
       const w = walls[o.wall];
       const k = SIZES[o.kind];
       const spot = (u: number, y: number): V3 => [w.a[0] + w.u[0] * u + w.out[0] * 0.01, y, w.a[1] + w.u[1] * u + w.out[1] * 0.01];
       const [l, r] = [o.at - k.wide / 2, o.at + k.wide / 2];
-      const t = due + WALLS_FOR;
+      const t = up + 0.3;
       line(spot(l, k.foot), spot(l, k.top), 0.07, 1.3, t, 0.8);
       line(spot(r, k.foot), spot(r, k.top), 0.07, 1.3, t, 0.8);
       line(spot(l, k.top), spot(r, k.top), 0.1, 1.4, t, 0.85);

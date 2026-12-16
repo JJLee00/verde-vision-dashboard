@@ -1,7 +1,7 @@
 // Building blocks for the lit yard: a little vector maths, noise that's the
 // same every time, and a mesh everything is written into. Metres, y up.
 
-import { STANDS, type Rise } from "./rise";
+import { STANDS, type Rise, type Rising, type Way } from "./rise";
 
 export type V3 = number[];
 
@@ -83,19 +83,42 @@ export class Mesh {
   a: Float32Array;
   /** How each corner gets to its place when the yard builds itself. */
   o: Float32Array;
-  /** The same, for what's written next: see `rise.ts`. */
-  from: Rise = STANDS;
+  private next: Rise = STANDS;
+  /** From which corner on it depends on the way a house goes up, and how. */
+  private turns: { at: number; by: ((way: Way) => Rise) | null }[] = [];
   i: Uint32Array;
   nv = 0;
   ni = 0;
 
-  constructor(n = 4096) {
+  constructor(
+    n = 4096,
+    private way: Way = "blocks",
+  ) {
     this.p = new Float32Array(n * 3);
     this.n = new Float32Array(n * 3);
     this.c = new Uint8Array(n * 4);
     this.a = new Float32Array(n * 2);
     this.o = new Float32Array(n * 4);
     this.i = new Uint32Array(n * 6);
+  }
+
+  /** How what's written next gets to its place: see `rise.ts`. */
+  set from(r: Rising) {
+    const by = typeof r === "function" ? r : null;
+    this.next = typeof r === "function" ? r(this.way) : r;
+    if (by || this.turns.at(-1)?.by) this.turns.push({ at: this.nv, by });
+  }
+  /** The same shape, going up another way. False when it already does. */
+  goUp(way: Way): boolean {
+    if (way === this.way) return false;
+    this.way = way;
+    this.turns.forEach(({ at, by }, i) => {
+      if (!by) return;
+      const r = by(way);
+      const end = this.turns[i + 1]?.at ?? this.nv;
+      for (let k = at; k < end; k++) this.o.set(r, k * 4);
+    });
+    return true;
   }
 
   private room(verts: number, indices: number) {
@@ -131,7 +154,7 @@ export class Mesh {
     this.c[k + 3] = m;
     this.a[i * 2] = a;
     this.a[i * 2 + 1] = b;
-    this.o.set(this.from, i * 4);
+    this.o.set(this.next, i * 4);
     return i;
   }
 

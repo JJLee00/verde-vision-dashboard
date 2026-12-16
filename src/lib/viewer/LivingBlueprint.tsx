@@ -59,6 +59,7 @@ import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CR
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
 import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
 import { createViewLayer, isLight, type Quiet, type ViewLook } from "./light/layer";
+import { wayOf } from "./light/rise";
 import { FT } from "./light/yard";
 import { cornersOf, houseAt, housesOf, openingAt, type House, type HouseSpot } from "./light/pick";
 import { fitOpening, type OpeningKind } from "@/lib/house/look";
@@ -6965,7 +6966,7 @@ export function LivingBlueprint({
       };
       cam.waiting = undefined;
       if (!reducedMotion)
-        sinkAll(growth, scene.instances.map((p) => ({ id: p.id, far: Math.min(1, Math.max(0, 1 - P(p.x, 0, p.z)[1] / H)) })), performance.now());
+        sinkAll(growth, scene.instances.map((p) => ({ id: p.id, far: Math.min(1, Math.max(0, 1 - P(p.x, 0, p.z)[1] / H)) })), performance.now(), wayOf(lookRef.current));
       const at = sceneToLocal(scene, cx + cur.panX, cz + cur.panZ);
       return { at, pxPerM: hold * METERS_TO_FEET };
     };
@@ -7035,6 +7036,7 @@ export function LivingBlueprint({
               growth,
               scene.instances.map((p) => ({ id: p.id, tall: matureOf(p, 1).h, far: Math.min(1, Math.max(0, 1 - back(p))) })),
               start,
+              wayOf(lookRef.current),
             );
           }
           onOpeningRef.current?.();

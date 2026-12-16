@@ -73,6 +73,18 @@ export function offset(ring: XZ[], d: number, limit = 2.5): XZ[] {
   });
 }
 
+/** The part of a shape no further than `d` along `n`. */
+export function within(ring: XZ[], n: readonly number[], d: number): XZ[] {
+  const out: XZ[] = [];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const [p, q] = [a, b].map((c) => c[0] * n[0] + c[1] * n[1] - d);
+    if (p <= 0) out.push(a);
+    if (p * q < 0) out.push([a[0] + ((b[0] - a[0]) * p) / (p - q), a[1] + ((b[1] - a[1]) * p) / (p - q)]);
+  });
+  return out;
+}
+
 /** The smallest convex ring round these points. */
 export function hull(pts: XZ[]): XZ[] {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
