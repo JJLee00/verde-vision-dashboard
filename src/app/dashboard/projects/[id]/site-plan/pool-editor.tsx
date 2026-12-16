@@ -144,7 +144,10 @@ export function usePoolEditor({
     const p = made ?? pools.find((q) => q.id === id);
     if (!p) return;
     before.current = camera?.view() ?? null;
-    setOpen({ id, tab: tab ?? openingTab(p) });
+    const at = tab ?? openingTab(p);
+    // All but its finish is built on the plan.
+    if (at !== 4) returnToPlan();
+    setOpen({ id, tab: at });
     setCorner(null);
     setFeature(null);
     setArm(null);

@@ -1744,6 +1744,8 @@ export function SitePlanBuilder({
                   poolsEditable
                     ? (pick) => {
                         onTool("select");
+                        // Set down or traced on the plan, from 3D too.
+                        changeView("plan");
                         if (pick === "trace") pe.startTracing();
                         else pe.startPlacing(pick);
                       }

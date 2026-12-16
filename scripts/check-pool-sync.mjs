@@ -268,6 +268,10 @@ const walked = (pools, extra = {}) => ({
   const base=walked([]);
   const yard=design.designFromPlan(base,fit,[],[matched],[],[]);
   check("patio material survives the walk and return",design.designOnPlan(yard,fit).surfaces[0].stoneID==="silver");
+  const kept={...base,hardscapeAreas:JSON.parse(JSON.stringify(design.designFromPlan(base,fit,[],[patio],[],[]).hardscapeAreas))};
+  const again=design.designOnPlan(kept,fit);
+  const resent=versions.diffSurfaces(kept,design.designFromPlan(kept,fit,[],again.surfaces,[],[]));
+  check("an untouched patio isn't counted as changed",resent.updated.length===0 && resent.added.length===0 && resent.removed.length===0);
   check("matching preserves patio square footage and price key",design.surfaceSqFtOf(patio)===design.surfaceSqFtOf(matched) && yard.hardscapeAreas[0].style===patio.style);
 }
 
