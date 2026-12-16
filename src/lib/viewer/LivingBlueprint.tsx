@@ -58,7 +58,7 @@ import { type BoulderPlant, growBoulder } from "./bodies/boulder";
 import { AZ_ROCK_COLOURS, AZ_ROCK_GOLD, AZR_F, AZR_NV, AZR_NF, AZR_TONES, AZR_CREASES, AZR_FLECKS, azrFleckFace, azrFleckSize, azrFleckLight, type AzRock, growAzRock } from "./bodies/azBoulder";
 import { trunkLimbs, trunkWidths } from "./bodies/trunk";
 import { GL_MODELS, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
-import { createViewLayer, isLight, type Quiet, type ViewLook } from "./light/layer";
+import { createViewLayer, isLight, type LightLayer, type Quiet, type ViewLook } from "./light/layer";
 import { wayOf } from "./light/rise";
 import { FT } from "./light/yard";
 import { cornersOf, houseAt, housesOf, openingAt, type House, type HouseSpot } from "./light/pick";
@@ -192,6 +192,8 @@ export type LivingBlueprintProps = {
   openFrom?: CameraSpot | null;
   /** It has everything it needs and is on its way in from `openFrom`. */
   onOpening?: () => void;
+  /** It's taking a while to get ready (true), and then it's there. */
+  onSlow?: (slow: boolean) => void;
   /** Get ready, but stay flat until it's let go. */
   hold?: boolean;
   /** The way back to 2D (`CameraHandle.flatten`). */
@@ -272,6 +274,7 @@ export function LivingBlueprint({
   embed = false,
   interactive = false,
   look = "light",
+  onSlow,
   onLit,
   beyond,
   shift,
@@ -304,6 +307,15 @@ export function LivingBlueprint({
   // The mature/at-planting toggle was removed Sep 2026; pinning everything
   // to 0.45 of mature, which is what replaced it, was neither convention.
   const [selected, setSelected] = useState<string | null>(null);
+  /** The yard's taking a while to come. */
+  const [slow, setSlow] = useState(false);
+  const onSlowRef = useRef(onSlow);
+  useEffect(() => {
+    onSlowRef.current = onSlow;
+  }, [onSlow]);
+  useEffect(() => {
+    onSlowRef.current?.(slow);
+  }, [slow]);
 
   type Cam = { az: number; el: number; dist: number; fov: number };
   // panX/panZ slide the point the camera looks at across the ground, so the
@@ -329,8 +341,8 @@ export function LivingBlueprint({
     center?: [number, number];
     // It has opened from `openFrom` already.
     opened?: boolean;
-    // Lying flat, waiting for the light before it sets off — till then.
-    waiting?: number;
+    // Lying flat, waiting for the light before it sets off.
+    waiting?: boolean;
     growth: Growth;
   } | null>(null);
 
@@ -347,7 +359,6 @@ export function LivingBlueprint({
   const onOpeningRef = useRef(onOpening);
   const holdRef = useRef(hold);
   useEffect(() => {
-    if (holdRef.current && !hold && camRef.current?.waiting != null) camRef.current.waiting = performance.now() + 2200;
     holdRef.current = hold;
   }, [hold]);
   const flattenRef = useRef<CameraHandle["flatten"] | null>(null);
@@ -415,7 +426,7 @@ export function LivingBlueprint({
   }, [renderer]);
   // The WebGL layer, kept across the scene's changes so its plants stay
   // grown on the card: an edit regrows only the plants it touched.
-  const glLayerRef = useRef<{ layer: GLLayer | null; failed: boolean } | null>(null);
+  const glLayerRef = useRef<{ layer: GLLayer | null; failed: boolean; size?: string } | null>(null);
   useEffect(
     () => () => {
       glLayerRef.current?.layer?.dispose();
@@ -526,7 +537,7 @@ export function LivingBlueprint({
         dur: 1500,
         hold: from.pxPerM / METERS_TO_FEET,
       };
-      cam.waiting = performance.now() + 2200;
+      cam.waiting = true;
       if (!reducedMotion) {
         cam.growth.yard = { start: Infinity };
         for (const p of scene.instances) sprout(cam.growth, p.id, Infinity, 1);
@@ -6207,7 +6218,7 @@ export function LivingBlueprint({
       const growing = clock < growth.until;
       // On the way in or out the light's there from straight above: the
       // sheet turns into the sunlit yard, and then the view comes down.
-      const arriving = growing && cam.waiting == null;
+      const arriving = growing && !cam.waiting;
       ctx!.clearRect(0, 0, W, H);
       hits.length = 0;
 
@@ -6257,9 +6268,11 @@ export function LivingBlueprint({
         }
       }
       if (isLight(gl)) gl.rise(growing ? risenBy(growth, clock) : Infinity);
-      const glDrew = !!gl && gl.draw({ eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t);
+      // Its graphics card taken away, it's given a moment to come back: there's
+      // nothing to see till then, rather than another drawing.
+      const glDrew = !!gl && (gl.draw({ eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t) || (isLight(gl) && gl.away));
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
-      const lit = glDrew && isLight(gl) && gl.lit;
+      const lit = glDrew && isLight(gl) && (gl.lit || gl.away);
       if (lit !== litSaidRef.current) {
         litSaidRef.current = lit;
         queueMicrotask(() => onLitRef.current?.(lit));
@@ -6667,7 +6680,7 @@ export function LivingBlueprint({
     const onDown = (e: PointerEvent) => {
       // A hand on the view takes over from the move into it, and what was
       // still building itself is there at once.
-      if (cam.tween && stateRef.current.mode === "3d" && cam.waiting == null) {
+      if (cam.tween && stateRef.current.mode === "3d" && !cam.waiting) {
         for (const k of TWEENED) cur[k] = tgt[k] = cam.tween.to[k];
         cur.zoom = tgt.zoom = (cam.tween.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / middle()[2];
       }
@@ -6973,6 +6986,31 @@ export function LivingBlueprint({
 
     /* ── loop ── */
     let raf = 0;
+    /** While there's nothing but sand to see, nothing's written over it, and
+     *  past a moment it says what it's doing. True while it's so. */
+    let comingSince = 0;
+    let slowSaid = false;
+    const showComing = () => {
+      const layer = glLayerRef.current?.layer;
+      const away = isLight(layer) && layer.away;
+      const coming = away || (isLight(layer) && layer.coming) || (!!cam.waiting && !holdRef.current);
+      if (coming) comingSince ||= performance.now();
+      else comingSince = 0;
+      // Gone at once, and back gently.
+      cv.style.transition = coming ? "none" : "";
+      cv.style.opacity = coming ? "0" : "";
+      if (glCv) glCv.style.opacity = away ? "0" : "";
+      const slowNow = coming && performance.now() - comingSince > 900;
+      if (slowNow !== slowSaid) setSlow((slowSaid = slowNow));
+      return coming;
+    };
+    // Back again, the graphics card has nothing of what it held.
+    const onBack = () => {
+      glLayerRef.current?.layer?.dispose();
+      glLayerRef.current = null;
+      drawn = "";
+    };
+    glCv?.addEventListener("webglcontextrestored", onBack);
     // What the last drawing showed. A still view isn't drawn again: a big
     // yard costs a whole frame to draw, sixty times a second, for nothing.
     let drawn = "";
@@ -7005,12 +7043,50 @@ export function LivingBlueprint({
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
         designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
         rendererRef.current, glLayerRef.current?.layer?.materialRevision,
-        performance.now() < growth.until && cam.waiting == null ? performance.now() : 0,
+        performance.now() < growth.until && !cam.waiting ? performance.now() : 0,
+        isLight(glLayerRef.current?.layer ?? null) && (glLayerRef.current!.layer as LightLayer).away,
       ].join();
     };
+    // The preview card turns only while it's on the screen.
+    let onScreen = true;
+    const seen = embed && !interactive ? new IntersectionObserver((e) => (onScreen = e[e.length - 1].isIntersecting)) : null;
+    seen?.observe(wrap);
+    // `?3dcheck` on any page with a 3D view: what it's doing on this computer.
+    const check = new URLSearchParams(location.search).has("3dcheck") ? document.createElement("pre") : null;
+    if (check) {
+      check.style.cssText = "position:absolute;left:8px;top:50%;z-index:60;margin:0;padding:8px 10px;font:12px/1.5 ui-monospace,monospace;background:#fff;color:#222;border:1px solid #999;pointer-events:none;white-space:pre-wrap;max-width:340px";
+      wrap.append(check);
+    }
+    let checked = 0;
+    const frames: number[] = [];
+    const tell = (ms: number) => {
+      if (!check) return;
+      frames.push(ms);
+      if (performance.now() - checked < 500) return;
+      checked = performance.now();
+      const layer = glLayerRef.current?.layer;
+      const mid = frames.splice(0).sort((a, b) => a - b);
+      check.textContent = `${isLight(layer) ? layer.report() : `${layer?.gpu ?? "no graphics"}\ntoday's drawing (${rendererRef.current})`}\npage frame ${mid[mid.length >> 1]?.toFixed(0)} ms, slowest ${mid[mid.length - 1]?.toFixed(0)}`;
+    };
+    let lastFrame = performance.now();
+    // The view moved while the graphics card was busy with its last picture.
+    let held = false;
     const frame = () => {
-      if (embed && !interactive && !reducedMotion) {
-        cur.az += 0.05; // slow ambient orbit for the preview card
+      if (!onScreen) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      const tick = performance.now();
+      // Eased by the clock, not the frame: where frames come slowly, the
+      // view would trail that much further behind the hand.
+      const beats = Math.max(1, Math.min(tick - lastFrame, 120) / 16.7);
+      tell(tick - lastFrame);
+      lastFrame = tick;
+      const toward = (k: number) => 1 - Math.pow(1 - k, beats);
+      const coming = showComing();
+      const heavy = isLight(glLayerRef.current?.layer) && glLayerRef.current.layer.heavy;
+      if (embed && !interactive && !reducedMotion && !coming && !heavy) {
+        cur.az += 0.05 * beats; // slow ambient orbit for the preview card
         tgt.az = cur.az;
       }
       const m = stateRef.current.mode;
@@ -7024,9 +7100,9 @@ export function LivingBlueprint({
       tgt.growth = 1;
       // Flat over the sheet until the light's ready, so it goes in once, in
       // one move, rather than in the plan's colours and then in its own.
-      if (cam.waiting != null && H > 0 && drawn) {
+      if (cam.waiting && H > 0 && drawn) {
         const layer = glLayerRef.current?.layer;
-        if (!holdRef.current && (performance.now() > cam.waiting || (isLight(layer) ? layer.ready : layer === null))) {
+        if (!holdRef.current && (isLight(layer) ? layer.ready : layer !== undefined)) {
           cam.waiting = undefined;
           const start = performance.now() + 170;
           if (cam.tween) cam.tween.start = start;
@@ -7051,26 +7127,43 @@ export function LivingBlueprint({
         cur.zoom = tgt.zoom = (tw.hold * cur.dist * Math.tan((cur.fov * Math.PI) / 360)) / middle()[2];
         if (u >= 1) cam.tween = undefined;
       }
+      const ease = toward(K);
       for (const k of ["az", "el", "dist", "fov", "zoom", "planT", "growth", "panX", "panZ"] as const) {
-        cur[k] += (tgt[k] - cur[k]) * K;
+        cur[k] += (tgt[k] - cur[k]) * ease;
         if (Math.abs(tgt[k] - cur[k]) < 0.0005) cur[k] = tgt[k];
       }
       const sh = shiftRef.current;
-      sh.now = sh.now.map((v, i) => (reducedMotion || Math.abs(sh.to[i] - v) < 0.3 ? sh.to[i] : v + (sh.to[i] - v) * 0.13)) as [number, number];
+      sh.now = sh.now.map((v, i) => (reducedMotion || Math.abs(sh.to[i] - v) < 0.3 ? sh.to[i] : v + (sh.to[i] - v) * toward(0.13))) as [number, number];
       const quiet = quietRef.current;
       quiet.to.forEach((to, i) => {
         const q = (quiet.now[i] ??= { box: [0, 0, 0, 0], k: 0 });
-        if (to) q.box = q.k && !reducedMotion ? (q.box.map((v, j) => (Math.abs(to[j] - v) < 0.5 ? to[j] : v + (to[j] - v) * 0.22)) as Box) : to;
-        q.k = reducedMotion || Math.abs((to ? 1 : 0) - q.k) < 0.01 ? (to ? 1 : 0) : q.k + ((to ? 1 : 0) - q.k) * 0.12;
+        if (to) q.box = q.k && !reducedMotion ? (q.box.map((v, j) => (Math.abs(to[j] - v) < 0.5 ? to[j] : v + (to[j] - v) * toward(0.22))) as Box) : to;
+        q.k = reducedMotion || Math.abs((to ? 1 : 0) - q.k) < 0.01 ? (to ? 1 : 0) : q.k + ((to ? 1 : 0) - q.k) * toward(0.12);
       });
       const lit = glLayerRef.current?.layer;
-      if (isLight(lit)) lit.quiet(quiet.now);
+      const size = `${W},${H}`;
+      const stands = isLight(lit) && glLayerRef.current!.size === size;
+      if (isLight(lit)) {
+        lit.quiet(quiet.now);
+        // A changed yard is built, and its light worked out, behind the
+        // picture of it as it was.
+        if (stands) lit.set(scene, scene.looks);
+      }
       const showing = shownNow();
       const now = performance.now();
-      if (W > 0 && H > 0 && showing !== drawn) {
-        if (wasDrawing) keepPace(now - lastDraw);
+      if (W > 0 && H > 0 && showing !== drawn && stands && lit.busy) {
+        // It's still drawing the last one: the next shows where the view is
+        // by then, not every place it was on the way.
+        held = true;
+        lit.step();
+      } else if (W > 0 && H > 0 && showing !== drawn) {
+        if (wasDrawing && !held) keepPace(now - lastDraw);
+        held = false;
         light = wasDrawing && motion.level > 0;
         draw(light ? motion.level : 0);
+        // The first drawing is what makes the layer: nothing shows before it.
+        if (!drawn) showComing();
+        if (glLayerRef.current) glLayerRef.current.size = size;
         drawn = showing;
         lastDraw = now;
         wasDrawing = true;
@@ -7094,6 +7187,9 @@ export function LivingBlueprint({
 
     return () => {
       cancelAnimationFrame(raf);
+      seen?.disconnect();
+      check?.remove();
+      glCv?.removeEventListener("webglcontextrestored", onBack);
       snaps.forEach(letGo);
       flattenRef.current = null;
       ro.disconnect();
@@ -7126,12 +7222,17 @@ export function LivingBlueprint({
       <canvas ref={glRef} aria-hidden className="absolute inset-0 h-full w-full" />
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 h-full w-full touch-none ${
+        className={`absolute inset-0 h-full w-full touch-none transition-opacity duration-500 motion-reduce:transition-none ${
           embed && !interactive ? "" : "cursor-grab"
         }`}
         role="img"
         aria-label={`Interactive plan of ${projectName}. Drag to orbit, tap a plant to highlight that species.`}
       />
+      {slow && (
+        <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-muted">
+          Getting the 3D view ready…
+        </p>
+      )}
       {!embed && editing && (
         <div
           aria-hidden
@@ -7147,9 +7248,9 @@ export function LivingBlueprint({
           // is a quiet escape hatch — the one filled green button on screen
           // is Publish, which is the thing that actually finishes the work.
           // Both being filled green made them fight over "done".
-          className={`absolute left-3.5 top-3 rounded-lg border px-3.5 py-1.5 text-[13px] font-semibold backdrop-blur transition ${
+          className={`absolute left-3.5 top-3 rounded-lg border px-3.5 py-1.5 text-[13px] font-semibold transition ${
             editing
-              ? "border-accent/40 bg-card/85 text-accent-dim hover:bg-card"
+              ? "border-accent/40 bg-card/95 text-accent-dim hover:bg-card"
               : "border-rule-strong bg-card/90 text-ink shadow-[0_6px_18px_-10px_rgba(28,42,33,0.6)] hover:bg-card"
           }`}
         >

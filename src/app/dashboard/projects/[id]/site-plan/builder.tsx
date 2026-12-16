@@ -358,6 +358,8 @@ export function SitePlanBuilder({
   const [opened3d, setOpened3d] = useState(0);
   const [leaving3d, setLeaving3d] = useState(false);
   const [in3d, setIn3d] = useState(false);
+  /** It's taking a while: the sheet says so, as it's still what shows. */
+  const [slow3d, setSlow3d] = useState(false);
   // A shape is part drawn on the sheet: the bar's Undo takes its last point.
   const [tracing, setTracing] = useState(false);
   // The 3D view gets ready while the pointer's on its button.
@@ -1444,6 +1446,11 @@ export function SitePlanBuilder({
                 </button>
               ))}
             </div>
+            {view === "3d" && !in3d && slow3d && (
+              <p role="status" className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-card/95 px-3 py-1 text-xs text-muted shadow">
+                Getting the 3D view ready…
+              </p>
+            )}
           </div>
         )}
 
@@ -1675,6 +1682,7 @@ export function SitePlanBuilder({
               <Blueprint3D
                 openFrom={openFrom}
                 onOpening={() => setIn3d(true)}
+                onSlow={setSlow3d}
                 hold={warm3d}
                 cameraRef={cam3d}
                 project={project3d}

@@ -74,7 +74,7 @@ export function DesignCard({
             <AlignedBadge aligned={aligned} className="" />
             {onHeadset && <HeadsetPlanBadge state={onHeadset} />}
           </span>
-          <span className="absolute right-3.5 top-3 rounded-lg border border-rule-strong bg-card/80 px-3 py-1.5 text-[13px] font-semibold text-ink backdrop-blur transition group-hover:bg-card">
+          <span className="absolute right-3.5 top-3 rounded-lg border border-rule-strong bg-card/95 px-3 py-1.5 text-[13px] font-semibold text-ink transition group-hover:bg-card">
             {mainLabel} ⤢
           </span>
         </Link>
@@ -160,8 +160,8 @@ function HeadsetPlanBadge({ state }: { state: HeadsetPlanState }) {
         : "The headset says which plan it holds whenever its project list is open with internet. Open it there before leaving for the site.";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur ${
-        good ? "border-accent/40 bg-accent-soft/80 text-accent-dim" : "border-gold/50 bg-[#f6ecd6]/90 text-gold"
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+        good ? "border-accent/40 bg-accent-soft/95 text-accent-dim" : "border-gold/50 bg-[#f6ecd6]/95 text-gold"
       }`}
       title={title}
     >
@@ -176,8 +176,8 @@ function HeadsetPlanBadge({ state }: { state: HeadsetPlanState }) {
 export function AlignedBadge({ aligned, className = "absolute left-3.5 top-3" }: { aligned: boolean; className?: string }) {
   return (
     <span
-      className={`${className} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur ${
-        aligned ? "border-accent/40 bg-accent-soft/80 text-accent-dim" : "border-gold/50 bg-[#f6ecd6]/90 text-gold"
+      className={`${className} inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+        aligned ? "border-accent/40 bg-accent-soft/95 text-accent-dim" : "border-gold/50 bg-[#f6ecd6]/95 text-gold"
       }`}
       title={
         aligned

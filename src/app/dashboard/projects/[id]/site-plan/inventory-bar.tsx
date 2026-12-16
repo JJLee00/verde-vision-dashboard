@@ -252,7 +252,7 @@ export function InventoryBar({
         />
       )}
       {pop == null && browsing == null && activeSlot?.kind === "surface" && (
-        <div className="mb-2 flex items-center gap-1 rounded-xl border border-rule-strong bg-card/95 p-1 pl-3 text-xs shadow-md backdrop-blur">
+        <div className="mb-2 flex items-center gap-1 rounded-xl border border-rule-strong bg-card/95 p-1 pl-3 text-xs shadow-md">
           <span className="mr-1 text-muted">
             Drawing <span className="font-semibold text-ink">{activeSlot.style}</span> as a
           </span>

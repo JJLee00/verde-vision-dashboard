@@ -7,9 +7,14 @@
 // The yard holds still, so its sky and bounce are worked out once, a little
 // each frame, and kept at every corner of every shape. While the view moves
 // it draws a quick picture; when it stops, `step` refines a full one for a
-// moment, then rests. Until the light is ready — and in plan, always — what
-// shows is today's drawing, and the one fades into the other. A computer
-// that can't keep up is given less to do, and in the end today's drawing.
+// moment, then rests. Until the light is ready there's only the page's own
+// sand, and the yard fades in over it. In plan, always, what shows is
+// today's drawing, and the one fades into the other.
+//
+// The graphics card works behind the page's back: sent more than it can
+// draw, it falls pictures behind, and the whole page with it. So it's only
+// sent another when it has finished the last (`busy`), it's timed on each,
+// and one that takes too long is given less to do (`EASE`).
 
 import type { HouseLooks } from "@/lib/house/look";
 import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } from "../gl/layer";
@@ -29,7 +34,7 @@ export type ViewLook = "light" | "pencil" | "desert";
 type Styled = Exclude<ViewLook, "light">;
 
 /** What a look other than late light brings: its own shaders for the same
- *  yard, sun and shadows. */
+ *  yard, sun and shadows. Only the ones a look needs are made for it. */
 type Style = {
   shaders: Record<"main" | "water" | "out", readonly [vs: string, fs: string]> & { line?: readonly [vs: string, fs: string] };
   /** Which way a plant's colours end up (`PLANT_LIGHT`). */
@@ -78,6 +83,18 @@ export type LightLayer = GLLayer & {
   readonly lit: boolean;
   /** Built, and able to show itself at once — or never going to be. */
   readonly ready: boolean;
+  /** The graphics card hasn't finished what it was last sent: nothing more
+   *  is drawn till it has. */
+  readonly busy: boolean;
+  /** Nothing to see yet but sand: it's on its way in. */
+  readonly coming: boolean;
+  /** The browser took the graphics card away. It's usually back in a moment,
+   *  and then a new layer on the same canvas picks up from there. */
+  readonly away: boolean;
+  /** A picture takes this computer long enough to notice. */
+  readonly heavy: boolean;
+  /** How it's doing, for `?3dcheck`. */
+  report(): string;
   /** How many seconds into building itself the yard is, for what's drawn
    *  next. Past the end, it stands. */
   rise(t: number): void;
@@ -101,26 +118,35 @@ const TURN = Math.atan2(-0.43, -0.44) - Math.atan2(SUN[2], SUN[0]);
 const TW = 1024;
 const RS = 48;
 /** What the picture gives up while the view moves, by how hard the computer
- *  finds it. Its pixels cost little beside the leaves, tiles and stones in
- *  it, so it stays sharp: what goes is what nobody sees go. `px` is the most
- *  pixels, `taps` how finely the edge of a shadow's drawn, `lines` how many
- *  pixels to a foot leaves need to have their own outlines (under that, only
- *  the tone of them), and `lite` a simpler yard. */
+ *  finds it. It stays sharp: what goes is what nobody sees go. `px` is the
+ *  most pixels, `soft` how many samples each has, `taps` how finely the edge
+ *  of a shadow's drawn, `lines` how many pixels to a foot leaves need to have
+ *  their own outlines (under that, only the tone of them), `mirror` how much
+ *  a pool reflects (2 everything, 1 what stands, 0 the sky), and `lite` a
+ *  simpler yard. `of` is about what it costs beside the first. */
 const EASE = [
-  { px: 3.2e6, taps: 14, lines: 40, lite: false },
-  { px: 2.2e6, taps: 8, lines: 80, lite: false },
-  { px: 1.8e6, taps: 8, lines: Infinity, lite: true },
-  { px: 1.25e6, taps: 8, lines: Infinity, lite: true },
+  { px: 3.2e6, soft: 4, taps: 14, lines: 40, mirror: 2, lite: false, of: 1 },
+  { px: 2.2e6, soft: 4, taps: 8, lines: 80, mirror: 1, lite: false, of: 0.75 },
+  { px: 1.8e6, soft: 2, taps: 8, lines: Infinity, mirror: 1, lite: true, of: 0.5 },
+  { px: 1.25e6, soft: 2, taps: 6, lines: Infinity, mirror: 0, lite: true, of: 0.36 },
 ];
+/** As long as a picture may take the graphics card, ms: sixty a second, with
+ *  a little left for the rest of the page. */
+const ROOM = 14;
+/** Past this it can't keep to sixty. Between the two it may only be taking
+ *  its time: a card with little to do slows itself down to save power. */
+const OVER = 20;
 /** The fewest of the page's own pixels it's ever drawn with. */
 const LEAST = 0.56;
-/** How far down those a computer had to go, kept a week so it needn't find
- *  out again. */
-const KEPT = "vv-view-ease";
+/** How far down those a computer had to go, kept so it needn't find out
+ *  again. It may only have been busy with something else, so after a day it's
+ *  given another go at the one above, and after a week at them all. */
+const KEPT = "vv-view-pace";
 const keptEase = (gpu: string) => {
   try {
     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null");
-    return k?.gpu === gpu && Date.now() - k.at < 6048e5 ? clamp(k.ease | 0, 0, EASE.length - 1) : 0;
+    const days = (Date.now() - k?.at) / 864e5;
+    return k?.gpu === gpu && days < 7 ? clamp((k.ease | 0) - (days < 1 ? 0 : 1), 0, EASE.length - 1) : 0;
   } catch {
     return 0;
   }
@@ -131,6 +157,11 @@ const keepEase = (gpu: string, ease: number) => {
   } catch {}
 };
 const FADE_MS = 550;
+/** How long it's given to get a graphics card back that was taken away. */
+const AWAY_MS = 8000;
+/** Nobody waits longer than this for the programs, ms: today's drawing then,
+ *  and the lit one whenever it does come. */
+const TOO_LONG = 40e3;
 /** One look dissolving into another. */
 const SWAP_MS = 420;
 
@@ -185,11 +216,15 @@ const gpuOf = (gl: WebGL2RenderingContext) => {
 /** Whether this browser can. Asked of a spare canvas: a canvas keeps the
  *  first context it's given, and today's drawing wants a different one. */
 let able: boolean | null = null;
+/** How many times the graphics card's been taken away, this visit. */
+let losses = 0;
 function canLight() {
   if (able != null) return able;
   const gl = document.createElement("canvas").getContext("webgl2", { powerPreference: "high-performance" });
-  able = !!gl && !!gl.getExtension("EXT_color_buffer_float") && !SOFTWARE.test(gpuOf(gl)) && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 1;
-  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  // None to be had just now says nothing about the next time.
+  if (!gl) return false;
+  able = !!gl.getExtension("EXT_color_buffer_float") && !SOFTWARE.test(gpuOf(gl)) && gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 1;
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
   return able;
 }
 
@@ -216,9 +251,16 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   if (!host) return null;
 
   let lost = false;
+  let lostAt = 0;
   let disposed = false;
-  const onLost = () => {
+  const onLost = (e: Event) => {
+    // Without this it's never given back.
+    e.preventDefault();
     lost = true;
+    lostAt = performance.now();
+    // Once is a laptop waking up. Again, and it's as likely being kept too
+    // long: ask less of it.
+    if (!disposed && ++losses > 1) keepEase(gpu, Math.min(EASE.length - 1, ease + 1));
   };
   cv.addEventListener("webglcontextlost", onLost);
 
@@ -248,39 +290,64 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     }
     return { p, u };
   };
-  const copy = ready(start(GLSL.QUAD, GLSL.COPY_FS));
-  const NEEDED = {
+  /** Every look's. */
+  const SHARED = {
+    copy: [GLSL.QUAD, GLSL.COPY_FS],
     depth: [GLSL.DEPTH_VS, GLSL.DEPTH_FS],
     cut: [GLSL.CUT_VS, GLSL.CUT_FS],
     rsm: [GLSL.RSM_VS, GLSL.RSM_FS],
     bake: [GLSL.QUAD, GLSL.BAKE_FS],
     bounce: [GLSL.QUAD, GLSL.BOUNCE_FS],
+    acc: [GLSL.QUAD, GLSL.ACC_FS],
+  } as const;
+  /** Late light's own. */
+  const LATE = {
     main: [GLSL.MAIN_VS, GLSL.mainFS(PHOTOS.length)],
     water: [GLSL.WATER_VS, GLSL.WATER_FS],
     fall: [GLSL.WATER_VS, GLSL.FALL_FS],
-    acc: [GLSL.QUAD, GLSL.ACC_FS],
     down: [GLSL.QUAD, GLSL.DOWN_FS],
     blur: [GLSL.QUAD, GLSL.BLUR_FS],
     out: [GLSL.QUAD, GLSL.OUT_FS],
   } as const;
-  type Names = keyof typeof NEEDED;
-  // Started now and left to the browser; asked after each frame.
-  const begin = (list: Record<string, readonly [string, string]>) => Object.entries(list).map(([k, [v, f]]) => [k, start(v, f)] as const);
-  const started = begin(NEEDED);
+  type Shared = Record<keyof typeof SHARED, Prog>;
+  type Late = Record<keyof typeof LATE, Prog>;
   type Progs = Record<"main" | "water" | "out", Prog> & { line?: Prog };
-  /** Another look's own, which only start once it's asked for. */
-  const sets: Partial<Record<Styled, { started: ReturnType<typeof begin>; progs?: Progs; failed?: boolean }>> = {};
-  const want = (l: ViewLook) => (l === "light" ? null : (sets[l] ??= { started: begin(STYLES[l].shaders as Record<string, readonly [string, string]>) }));
+  // Started all together and left to the browser, which makes them side by
+  // side; asked after each frame. Asking sooner makes the page wait.
+  const begin = (list: Record<string, readonly [string, string]>) => Object.entries(list).map(([k, [v, f]]) => [k, start(v, f)] as const);
+  type Started = ReturnType<typeof begin>;
+  const made = (list: Started) => !parallel || list.every(([, p]) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR));
+  const finish = (list: Started) => Object.fromEntries(list.map(([k, p]) => [k, ready(p)])) as Record<string, Prog>;
+  const started = begin(SHARED);
+  let P = {} as Shared & Late;
+  /** Each look's own, which only start once it's asked for. */
+  const sets: Partial<Record<ViewLook, { started: Started; progs?: Progs; failed?: boolean }>> = {};
+  const want = (l: ViewLook) => (sets[l] ??= { started: begin(l === "light" ? LATE : (STYLES[l].shaders as Record<string, readonly [string, string]>)) });
   want(look);
   /** The look what's drawn now is in. `look` is the one that's wanted. */
-  let shown: ViewLook = "light";
+  let shown: ViewLook = look;
   const styled = () => {
     const progs = shown === "light" ? null : sets[shown]?.progs;
     return progs ? { ...STYLES[shown as Styled], progs } : null;
   };
-  const isReady = (l: ViewLook) => l === "light" || !!sets[l]?.progs;
+  const isReady = (l: ViewLook) => !!sets[l]?.progs;
   /** Whether another look is still on its way. */
-  const awaited = () => look !== shown && !(look !== "light" && sets[look]?.failed);
+  const awaited = () => look !== shown && !sets[look]?.failed;
+  /** A look's programs, if they're made by now. Null while they aren't, and
+   *  once one of them can't be. */
+  const take = (l: ViewLook): Progs | null => {
+    const set = want(l);
+    if (set.progs || set.failed || !made(set.started)) return set.progs ?? null;
+    try {
+      const progs = finish(set.started) as Progs;
+      if (l === "light") Object.assign(P, progs);
+      return (set.progs = progs);
+    } catch (e) {
+      console.warn(`${l} view:`, e);
+      set.failed = true;
+      return null;
+    }
+  };
 
   /* ── textures and what's drawn into ── */
   const tex = (w: number, h: number, inner: number, format: number, type: number, linear = false) => {
@@ -307,20 +374,20 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     return f;
   };
   /** Several samples a pixel, for a picture that's shown at once. */
-  const many = (w: number, h: number, colour: number, zs: WebGLRenderbuffer) => {
+  const many = (w: number, h: number, colour: number, zs: WebGLRenderbuffer, samples = SAMPLES) => {
     const c = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, c);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, colour, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, colour, w, h);
     const f = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, zs);
     return { c, f };
   };
-  const manyDepth = (w: number, h: number) => {
+  const manyDepth = (w: number, h: number, samples = SAMPLES) => {
     const b = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, b);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, gl.DEPTH24_STENCIL8, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, w, h);
     return b;
   };
   const SAMPLES = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
@@ -346,8 +413,6 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let H = 0;
   let ease = Math.max(small || SMALL.test(gpu) ? 2 : 0, keptEase(gpu));
   let lite = EASE[ease].lite;
-  /** It couldn't keep up at all: today's drawing from here on. */
-  let off = false;
   let now: { view: GLView; yard: GLYard; plants: GLPlant[]; bodyA: number } | null = null;
   let turned: GLPlant[] = [];
   let viewKey = "";
@@ -360,6 +425,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   const hushed = { boxes: new Float32Array(4 * GLSL.HUSHED), k: new Float32Array(GLSL.HUSHED), due: false };
   let fade = 0;
   let fadeFrom = 0;
+  let risen = STILL;
   let source: YardSource | null = null;
   let looks: HouseLooks | null | undefined = null;
 
@@ -387,6 +453,17 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   const feet = (): M4 => new Float32Array([FT, 0, 0, 0, 0, FT, 0, 0, 0, 0, FT, 0, -mid[0] * FT, 0, -mid[1] * FT, 1]);
   const turnedFeet = (y: number): M4 => new Float32Array([tc * FT, 0, -ts * FT, 0, 0, FT, 0, 0, ts * FT, 0, tc * FT, 0, 0, y, 0, 1]);
   const inFeet = (m: M4) => m.map((v) => v / FT) as M4;
+  /** The page behind the yard, which it comes in over. */
+  const SAND = [235, 224, 203] as const;
+  const sand = tex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([...SAND, 255]));
+  const showSand = () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
+    gl.clearColor(SAND[0] / 255, SAND[1] / 255, SAND[2] / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  };
   const NO_YARD: GLYard = { ground: { pts: [[0, 0], [0, 0], [0, 0]], x0: 0, x1: 0, z0: 0, z1: 0 }, boundary: [], features: [], hardscape: [], pools: [], removals: [] };
 
   /** The camera, in metres. `k` picks a spot in the pixel and on the lens. */
@@ -444,7 +521,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     gl.disable(gl.SCISSOR_TEST);
     gl.depthMask(true);
     gl.stencilMask(0xff);
-    gl.clearColor(235 / 255, 224 / 255, 203 / 255, 1);
+    gl.clearColor(SAND[0] / 255, SAND[1] / 255, SAND[2] / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     const c = camera(0, W, H);
     const ok =
@@ -458,8 +535,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     gl.viewport(0, 0, W, H);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.useProgram(copy.p);
-    bind(copy, "uT", 0, plain!.t);
+    gl.useProgram(P.copy.p);
+    bind(P.copy, "uT", 0, plain!.t);
     quad();
   };
 
@@ -494,8 +571,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     gl.enable(gl.BLEND);
     gl.blendColor(0, 0, 0, 1 - k * k * (3 - 2 * k));
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-    gl.useProgram(copy.p);
-    bind(copy, "uT", 0, leaving!.t);
+    gl.useProgram(P.copy.p);
+    bind(P.copy, "uT", 0, leaving!.t);
     quad();
     gl.disable(gl.BLEND);
   };
@@ -513,7 +590,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     free: () => void;
   };
 
-  const makeStage = (P: Record<Names, Prog>) => {
+  const makeStage = () => {
     /* noise, the same every time */
     const nz = gl.createTexture()!;
     {
@@ -536,7 +613,6 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         if (pr.u.uSunC) gl.uniform3fv(pr.u.uSunC, SUN_C);
       }
     };
-    same(P);
 
     /* paving photos */
     const photos = gl.createTexture()!;
@@ -665,7 +741,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const buffer = (bytes: number, i: number, per: number, type: number, normal: boolean) => {
         const b = gl.createBuffer()!;
         gl.bindBuffer(gl.ARRAY_BUFFER, b);
-        gl.bufferData(gl.ARRAY_BUFFER, NV * bytes, gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, NV * bytes, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(i, per, type, normal, 0, 0);
         bufs.push(b);
@@ -677,7 +753,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       buffer(16, 4, 4, gl.FLOAT, false);
       ibo = gl.createBuffer()!;
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, NI * 4, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, NI * 4, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
       tP = tex(TW, TH, gl.RGBA32F, gl.RGBA, gl.FLOAT);
       tN = tex(TW, TH, gl.RGBA32F, gl.RGBA, gl.FLOAT);
@@ -855,6 +931,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     /** Parts of the sky worked out so far, of this many. */
     let K = 0;
     const skies = () => (lite ? 64 : 192);
+    /** And of the sixteen being worked out now, how many are drawn. */
+    let drawnTo = 0;
+    const ms = new Float32Array(256);
 
     let castAt = -1;
     /** The plants' shadows, then everything's. The sky's light stands:
@@ -910,11 +989,12 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       drawParts(["pools", "walls", "roofs"]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fE);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      K = 0;
+      K = drawnTo = 0;
     };
     /** One helping of sky: sixteen directions, spread evenly, in a
-     *  different order each time; and some of the sun's bounce. */
-    const bakeStep = () => {
+     *  different order each time; and some of the sun's bounce. `most` of
+     *  them at a go. */
+    const bakeStep = (most: number) => {
       const N = skies();
       const dirs: V3[] = [];
       for (let i = 0; i < 16; i++) {
@@ -930,11 +1010,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.viewport(0, 0, AT, AT);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      const ms = new Float32Array(256);
+      if (!drawnTo) gl.clear(gl.DEPTH_BUFFER_BIT);
       const c = AT / 4;
       gl.enable(gl.SCISSOR_TEST);
-      dirs.forEach((d, i) => {
+      const first = drawnTo;
+      drawnTo = Math.min(16, drawnTo + most);
+      dirs.slice(first, drawnTo).forEach((d, j) => {
+        const i = first + j;
         const m = from(d);
         ms.set(m, i * 16);
         gl.viewport((i % 4) * c, (i >> 2) * c, c, c);
@@ -942,6 +1024,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         asBuilt(() => solid(m, ["ground", "pools", "walls", "roofs"]));
       });
       gl.disable(gl.SCISSOR_TEST);
+      if (drawnTo < 16) return;
+      drawnTo = 0;
       gl.bindFramebuffer(gl.FRAMEBUFFER, fE);
       gl.viewport(0, 0, TW, TH);
       gl.disable(gl.DEPTH_TEST);
@@ -991,8 +1075,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         fbs.forEach((f) => gl.deleteFramebuffer(f));
       };
       if (quick) {
-        const zs = manyDepth(w, h);
-        const [a, b] = [many(w, h, gl.RGBA16F, zs), many(w, h, gl.RGBA8, zs)];
+        const soft = Math.min(SAMPLES, EASE[ease].soft);
+        const zs = manyDepth(w, h, soft);
+        const [a, b] = [many(w, h, gl.RGBA16F, zs, soft), many(w, h, gl.RGBA8, zs, soft)];
         rbs.push(zs, a.c, b.c);
         fbs.push(a.f, b.f);
         return { ...r, main: a.f, plants: b.f, free };
@@ -1032,7 +1117,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     const uMid = () => [mid[0] * FT, mid[1] * FT];
     /** How far down the water still is. */
     const drop = () => (clock === STILL ? 0 : deepest * (1 - filled(clock)));
-    const scene = (vp: M4, eye: V3, clip: number, taps: number, px = 1) => {
+    const scene = (vp: M4, eye: V3, clip: number, taps: number, px = 1, ground = true) => {
       const main = styled()?.progs.main ?? P.main;
       const u = main.u;
       const whole = clip < -50;
@@ -1064,7 +1149,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1i(u.uPhoto, 8);
       gl.uniform4fv(u.uPh, have);
       gl.uniform1f(u.uGround, 1);
-      drawParts(["ground"], { closing: whole });
+      if (ground) drawParts(["ground"], { closing: whole });
       gl.uniform1f(u.uGround, 0);
       drawParts(whole ? ["pools", "walls", "roofs", "fine"] : ["pools", "walls", "roofs"], { closing: whole });
       gl.depthFunc(gl.LEQUAL);
@@ -1128,7 +1213,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const taps = T.quick ? EASE[ease].taps : lite ? 8 : 12;
       const area = !own && wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];
       const pool = area[2] > 1 && area[3] > 1;
-      const mirror = pool && !lite;
+      const seen = T.quick ? EASE[ease].mirror : 2;
+      const mirror = pool && seen > 0;
       gl.disable(gl.BLEND);
       gl.disable(gl.SCISSOR_TEST);
       gl.enable(gl.DEPTH_TEST);
@@ -1142,7 +1228,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(area[0], area[1], area[2], area[3]);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        scene(mul4(c.vp, flip), [c.e[0], 2 * WATER_Y - c.e[1], c.e[2]], WATER_Y + 0.004, 6);
+        scene(mul4(c.vp, flip), [c.e[0], 2 * WATER_Y - c.e[1], c.e[2]], WATER_Y + 0.004, 6, 1, seen > 1);
         gl.disable(gl.SCISSOR_TEST);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
@@ -1220,7 +1306,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.useProgram(pen.out.p);
       bind(pen.out, "uT", 0, t);
       bind(pen.out, "uP", 2, p);
-      bind(pen.out, "uPlain", 3, amount < 1 ? (plain?.t ?? t) : t);
+      bind(pen.out, "uPlain", 3, amount < 1 ? (plain?.t ?? sand) : t);
       gl.uniform1f(u.uK, k);
       gl.uniform1f(u.uMix, amount);
       hush(u);
@@ -1260,7 +1346,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       bind(P.out, "uT", 0, t);
       bind(P.out, "uB", 1, T.b1);
       bind(P.out, "uP", 2, p);
-      bind(P.out, "uPlain", 3, amount < 1 ? (plain?.t ?? t) : t);
+      bind(P.out, "uPlain", 3, amount < 1 ? (plain?.t ?? sand) : t);
       gl.uniform1f(P.out.u.uK, k);
       gl.uniform1f(P.out.u.uAsp, W / H);
       gl.uniform1f(P.out.u.uMix, amount);
@@ -1293,17 +1379,17 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       same,
       setLines(d: Float32Array) {
         gl.bindBuffer(gl.ARRAY_BUFFER, ruled.b);
-        gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
         ruled.n = d.length / PENCIL.LINE_SIZE;
       },
       setBase({ mesh: g, paint, roofs, along }: ReturnType<typeof DESERT.buildBase>) {
         gl.bindVertexArray(null);
         SIZES.forEach(([key, per], i) => {
           gl.bindBuffer(gl.ARRAY_BUFFER, base.b[i]);
-          gl.bufferData(gl.ARRAY_BUFFER, g[key].subarray(0, g.nv * per), gl.DYNAMIC_DRAW);
+          gl.bufferData(gl.ARRAY_BUFFER, g[key].subarray(0, g.nv * per), gl.STATIC_DRAW);
         });
         gl.bindVertexArray(base.vao);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.i.subarray(0, g.ni), gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.i.subarray(0, g.ni), gl.STATIC_DRAW);
         gl.bindVertexArray(null);
         [base.ni, base.paint, base.roofs, base.along, castAt] = [g.ni, paint, roofs, along, -1];
       },
@@ -1371,7 +1457,6 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
           gl.deleteVertexArray(w.vao);
           for (const b of [...w.b, w.ibo]) gl.deleteBuffer(b);
         }
-        for (const pr of Object.values(P)) gl.deleteProgram(pr.p);
       },
     };
   };
@@ -1387,13 +1472,30 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let dirty = true;
   let shadowsDue = false;
   const born = performance.now();
+  let tired = false;
+  /** When the light was first in. */
+  let lit = 0;
+  /** Whether today's drawing stands in for it, in 3D too. */
+  const standIn = () => failed || (tired && fade < 1);
 
   const compiled = () => {
     if (stage) return true;
-    if (failed) return false;
-    if (parallel && started.some(([, p]) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
+    if (failed || gl.isContextLost()) return false;
     try {
-      stage = makeStage(Object.fromEntries(started.map(([k, p]) => [k, ready(p)])) as Record<Names, Prog>);
+      const l = sets[look]?.failed ? "light" : look;
+      const progs = host.made() && made(started) && take(l);
+      if (!progs) {
+        // Late light's all there is to fall back on; and none of it should
+        // take this long.
+        if (sets.light?.failed) throw new Error("couldn't be made");
+        if (performance.now() - born > TOO_LONG) tired = true;
+        return false;
+      }
+      P = { ...P, ...(finish(started) as Shared) };
+      stage = makeStage();
+      stage.same(P as Record<string, Prog>);
+      stage.same(progs as Record<string, Prog>);
+      shown = l;
     } catch (e) {
       console.warn("Lit view:", e);
       failed = true;
@@ -1405,19 +1507,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
    *  it's put up when they're all there. True while it's still on its way. */
   const gettingReady = (): boolean => {
     if (!awaited() || !stage) return false;
-    const set = want(look);
-    if (set && !set.progs) {
-      if (parallel && set.started.some(([, p]) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return true;
-      try {
-        const all = Object.fromEntries(set.started.map(([k, p]) => [k, ready(p)])) as Progs;
-        stage.same(all as Record<string, Prog>);
-        set.progs = all;
-      } catch (e) {
-        console.warn(`${look} view:`, e);
-        set.failed = true;
-        return false;
-      }
-    }
+    const had = isReady(look);
+    const progs = take(look);
+    if (!progs) return awaited();
+    if (!had) stage.same(progs as Record<string, Prog>);
     putUp();
     return false;
   };
@@ -1501,19 +1594,27 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   };
   let castKey = "";
 
+  /** The yard's being built again behind a picture that stands, since when:
+   *  half its light would be no light to show it in. */
+  let behindFrom = 0;
+  const behind = () => behindFrom > 0 && performance.now() - behindFrom < 1500;
+  const goBehind = () => {
+    if (!behindFrom && stage?.yard && fade >= 1 && risen === STILL && now && now.bodyA >= 1) behindFrom = performance.now();
+  };
   /** How much of the lit picture shows. */
   const amount = () => {
-    if (!stage || off || fade <= 0 || !now) return 0;
+    if (!stage || fade <= 0 || !now) return 0;
     const t = clamp(now.bodyA, 0, 1);
     return fade * t * t * (3 - 2 * t);
   };
   /** Gets on with what's due. */
   const work = () => {
-    if (off || !compiled() || !stage) return;
+    if (!compiled() || !stage) return;
     if (dirty) {
-      // The first build takes a moment: not while the view is on its way in.
-      if (!stage.complete() && moving && performance.now() - born < 1600) return;
       build();
+      send("work");
+      // Nothing to it: the same yard, but for its plants.
+      if (!dirty && stage.baked()) behindFrom = 0;
       return;
     }
     const waiting = gettingReady();
@@ -1526,55 +1627,137 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       castKey = bodyKey;
       stage.cast(turned);
     }
-    if (!stage.baked()) stage.bakeStep();
+    if (!stage.baked()) {
+      // Somebody's waiting for it: as much as the card takes in its stride.
+      for (let i = behind() && helping === 16 ? 3 : 1; i > 0 && !stage.baked(); i--) stage.bakeStep(helping);
+      send("sky");
+    }
+    if (stage.baked()) behindFrom = 0;
     if (fade === 0 && stage.baked() && !waiting) {
+      lit ||= performance.now();
       fadeFrom = performance.now();
       // Seen from straight above there's nothing to fade from yet.
       fade = now && now.bodyA <= 0 ? 1 : 1e-4;
     } else if (fade < 1 && fade > 0) fade = Math.min(1, (performance.now() - fadeFrom) / FADE_MS);
   };
+  /** Today's drawing, once it can be: for the plan, and where the lit one
+   *  can't be made. */
+  const plainMade = () => {
+    if (!host.made()) return false;
+    if (!P.copy) {
+      const own = started.filter(([k]) => k === "copy");
+      if (!made(own)) return false;
+      P.copy = finish(own).copy;
+    }
+    return true;
+  };
   /** The picture now, at once. */
   const picture = (): boolean => {
     const a = amount();
     let ok = true;
-    if (a < 1) ok = drawPlain();
+    // On its way in there's only sand under it.
+    if (a < 1 && (standIn() || now!.bodyA < 1) && plainMade()) ok = drawPlain();
     else if (plain) dropPlain();
     if (a > 0) stage!.quickly(a);
-    else showPlain();
+    else if (plain) showPlain();
+    else showSand();
     if (leaving) overLast();
     stale = false;
+    send(a >= 1 && stage!.baked() && !leaving ? "move" : "work");
     return ok && !lost;
   };
 
   /* ── pace ── */
-  let moving = false;
-  let last = 0;
-  let cap = 16.7;
-  let gaps: number[] = [];
-  let rest: number[] = [];
-  const keepPace = () => {
-    const t = performance.now();
-    const gap = t - last;
-    last = t;
-      // Only the lit picture's own pace: not a first build, nor a fade.
-    if (gap > 400 || amount() < 1 || !stage?.baked() || risen !== STILL || now?.plants.some((p) => (p.up ?? 1) !== 1)) return void (gaps = []);
-    gaps.push(gap);
-    if (gaps.length < 12) return;
-    const m = middle(gaps);
-    gaps = [];
-    if (m < Math.max(25, cap * 1.35)) return;
-    if (ease < EASE.length - 1) {
-      ease = Math.min(EASE.length - 1, ease + (m > 60 ? 2 : 1));
-      keepEase(gpu, ease);
-      if (EASE[ease].lite && !lite) {
-        lite = dirty = true;
-        stage.dropTargets();
-      } else stage.dropQuick();
-    } else if (m > 110) off = true;
+  /** What was sent: a picture of a view that moves, one more layer on a
+   *  still one, a helping of sky, or anything else. */
+  type Sent = "move" | "still" | "sky" | "work";
+  const flying: { sync: WebGLSync; at: number; kind: Sent; ease: number }[] = [];
+  let landed = 0;
+  let looked = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** How long the last few moving pictures took, and about how long one
+   *  takes: nothing's known at first. */
+  let times: number[] = [];
+  let cost = 0;
+  /** How many in a row were too slow. */
+  let over = 0;
+  /** How long a layer on a still picture takes, and until when it rests. */
+  let layerCost = 0;
+  let restUntil = 0;
+  /** How much of the sky's drawn at a go, of sixteen. */
+  let helping = 16;
+  const send = (kind: Sent) => {
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (!sync) return;
+    flying.push({ sync, at: performance.now(), kind, ease });
+    timer ??= setTimeout(land, 2);
   };
+  /** What's finished since it was last looked at. */
+  const land = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (disposed || lost) return void (flying.length = 0);
+    const t = performance.now();
+    // One that never lands mustn't stop the rest.
+    while (flying.length && (gl.clientWaitSync(flying[0].sync, 0, 0) !== gl.TIMEOUT_EXPIRED || t - flying[0].at > 5000)) {
+      const f = flying.shift()!;
+      gl.deleteSync(f.sync);
+      // It finished some time since it was last looked at: say halfway.
+      const from = Math.max(f.at, landed);
+      const done = Math.max(from, t - Math.min(t - looked, t - from) / 2);
+      landed = done;
+      took(f.kind, done - from, f.ease);
+    }
+    looked = t;
+    if (flying.length) timer = setTimeout(land, 3);
+  };
+  const took = (kind: Sent, ms: number, at: number) => {
+    // Not while the page was put away.
+    if (ms > 1500) return;
+    if (kind === "still") {
+      layerCost = layerCost ? layerCost * 0.6 + ms * 0.4 : ms;
+      // It's only polish: the page gets as long to itself as this took.
+      if (layerCost > ROOM * 0.6) restUntil = performance.now() + Math.min(160, layerCost);
+    } else if (kind === "sky") {
+      helping = ms > 40 ? Math.max(2, helping >> 1) : helping;
+    } else if (kind === "move" && at === ease) {
+      times.push(ms);
+      if (times.length > 7) times.shift();
+      // The first with new sizes aren't like the rest.
+      if (times.length < 5) return;
+      cost = middle(times);
+      if (cost <= OVER) over = 0;
+      else if (++over >= 4) easeOff();
+    }
+  };
+  /** Less to do: as far down as it takes, going by what each step saves. */
+  const easeOff = () => {
+    if (ease >= EASE.length - 1) return;
+    let to = ease + 1;
+    while (to < EASE.length - 1 && (cost * EASE[to].of) / EASE[ease].of > ROOM) to++;
+    ease = to;
+    keepEase(gpu, ease);
+    times = [];
+    cost = over = 0;
+    stage?.dropQuick();
+  };
+  const busy = () => {
+    land();
+    // A quick one may be sent on while the last is drawn, which keeps it at
+    // sixty a second; a slow one would only fall behind.
+    return flying.length >= (cost > OVER || layerCost > ROOM * 1.5 || helping < 16 ? 1 : 2);
+  };
+  /** When anything on the page was last touched: the polish can wait. */
+  let touched = -Infinity;
+  const onTouch = () => {
+    touched = performance.now();
+  };
+  const TOUCHES = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+  for (const k of TOUCHES) window.addEventListener(k, onTouch, { passive: true, capture: true });
 
+  /** The fewest layers that are worth showing. */
   const HOLD = 5;
-  let risen = STILL;
   return {
     look(l) {
       if (l === look) return;
@@ -1604,6 +1787,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         [W, H] = [a, b];
         stage?.dropTargets();
         dropLast();
+        behindFrom = 0; // what stood went with the old size
         viewKey = "";
       }
     },
@@ -1612,6 +1796,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       source = s;
       looks = l;
       dirty = true;
+      goBehind();
     },
     draw(view, yard, plants, bodyA) {
       if (lost || gl.isContextLost() || !W || !H) return false;
@@ -1624,19 +1809,21 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       now = { view, yard, plants, bodyA };
       turned = turnPlants(plants);
       [viewKey, bodyKey, seenKey] = [v, body, seen];
-      moving = changed.view;
       const due = dirty;
       work();
       if (changed.view || changed.body) dropLast();
-      if (changed.view) {
+      if (behind()) {
         n = 0;
-        keepPace();
+        stale = true;
+        return true;
+      }
+      if (changed.view || amount() < 1 || !stage?.baked() || due || risen !== STILL || plants.some((p) => (p.up ?? 1) !== 1)) {
+        n = 0;
         return picture();
       }
-      last = 0;
-      if (amount() < 1 || !stage?.baked() || due || risen !== STILL || plants.some((p) => (p.up ?? 1) !== 1)) {
+      if (layerCost > ROOM && (changed.body || changed.seen)) {
+        // A full picture would be a while coming.
         n = 0;
-        last = 0;
         return picture();
       }
       if (changed.body) {
@@ -1645,19 +1832,20 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         n = 0;
         for (let i = 0; i < (lite ? 2 : 4); i++) stage.layerOn();
         stage.showFull(1);
+        send("work");
       } else if (changed.seen) n = 0; // it follows, a few frames on
       return !lost;
     },
     step() {
       if (lost || !now || !W || !H) return false;
-      if (moving) {
-        moving = false;
-        last = 0;
-        gaps = [];
+      if (failed) return false;
+      if (busy()) return true;
+      if (now.bodyA < 1 && amount() < 1 && !plain && plainMade()) {
+        // The plan's own drawing, which couldn't be made till now.
+        picture();
+        return true;
       }
-      if (off || failed) return false;
       const resting = stage && !dirty && !stale && amount() >= 1 && stage.baked() && n >= stage.layers();
-      const t = performance.now();
       if (resting && awaited()) {
         // At rest, with another look on its way: this picture's kept as it
         // is until then.
@@ -1667,29 +1855,25 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       if (resting && hushed.due) {
         // The same picture, with more or less of it under the words.
         stage!.showFull(1);
+        send("work");
         return true;
       }
-      if (resting) {
-        // With nothing to draw, the gap between frames is the browser's own
-        // limit: thirty a second when a laptop's battery is low.
-        if (last && t - last < 100) {
-          rest.push(t - last);
-          if (rest.length >= 20) {
-            cap = middle(rest);
-            rest = [];
-          }
-        }
-        last = t;
-        return false;
+      if (resting && EASE[ease].lite && !lite) {
+        // A simpler yard, for when it next moves: built behind this picture,
+        // which stays up till that one's light is in.
+        goBehind();
+        lite = dirty = true;
+        stage!.dropTargets();
+        return true;
       }
-      last = 0;
+      if (resting) return false;
       if (!stage || dirty || !stage.baked() || fade < 1 || castKey !== bodyKey || awaited()) {
         const before = amount();
-        const had = !!stage && stage.baked();
+        const had = !!stage && stage.baked() && !dirty;
         work();
         // In plan there's nothing more to show once it's ready.
         if (now.bodyA <= 0) return !stage || dirty || !stage.baked() || fade < 1;
-        if (amount() > 0 && (amount() !== before || !had)) picture();
+        if (amount() > 0 && (amount() !== before || !had) && !behind()) picture();
         n = 0;
         return true;
       }
@@ -1700,30 +1884,61 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         n = 0;
         return true;
       }
+      // Past its first few layers it's only polish. A slow card leaves that
+      // till nobody's using the page, and never does it back to back.
+      const t = performance.now();
+      if (n >= HOLD && layerCost > ROOM * 0.6 && (t < restUntil || t - touched < 200)) return true;
       stale = false;
       stage.layerOn();
       if (n >= HOLD) stage.showFull(1);
+      send("still");
       return true;
     },
     get lit() {
-      return !off && !failed && !lost;
+      return !lost && !(standIn() && fade <= 0);
     },
     get ready() {
-      return off || failed || lost || (!!stage && !dirty && stage.baked() && fade > 0);
+      if (lost) return performance.now() - lostAt > AWAY_MS;
+      return standIn() || (!!stage && !dirty && stage.baked() && fade > 0);
     },
+    get busy() {
+      return !lost && (behind() || busy());
+    },
+    get coming() {
+      return !standIn() && !lost && fade <= 0 && (!now || now.bodyA >= 1 || !host.made());
+    },
+    get away() {
+      return lost && performance.now() - lostAt < AWAY_MS;
+    },
+    report: () =>
+      [
+        gpu,
+        `${lost ? "graphics taken away" : failed ? "can't draw it" : !stage ? "making programs" : !stage.baked() ? "working out the light" : fade < 1 ? "fading in" : "ready"}${tired ? ", late" : ""}${lit ? `, ${((lit - born) / 1000).toFixed(1)} s to ready` : ""}`,
+        `level ${ease + 1} of ${EASE.length}, ${cost ? cost.toFixed(1) : "–"} ms moving, ${layerCost ? layerCost.toFixed(1) : "–"} ms still`,
+        `${W} × ${H}${losses ? `, taken away ${losses}×` : ""}`,
+      ].join("\n"),
+    get heavy() {
+      return Math.max(cost, layerCost) > OVER;
+    },
+    // It waits on its own programs, and the plants' with them.
+    made: () => !!stage || failed,
     get materialRevision() {
       return host.layer.materialRevision;
     },
     dispose() {
       disposed = true;
+      clearTimeout(timer);
       cv.removeEventListener("webglcontextlost", onLost);
+      for (const k of TOUCHES) window.removeEventListener(k, onTouch, { capture: true });
+      // What it held went with the card.
+      if (lost) return;
       dropPlain();
       dropLast();
-      if (stage) stage.dispose();
-      else for (const [, p] of started) gl.deleteProgram(p);
+      stage?.dispose();
+      for (const [, p] of started) gl.deleteProgram(p);
       for (const set of Object.values(sets)) for (const [, p] of set.started) gl.deleteProgram(p);
       host.layer.dispose();
-      gl.deleteProgram(copy.p);
+      gl.deleteTexture(sand);
       gl.deleteVertexArray(none);
     },
   };

@@ -44,6 +44,9 @@ export type GLLayer = {
   gpu: string;
   readonly materialRevision: number;
   resize(W: number, H: number, dpr: number): void;
+  /** Whether it can draw yet: inside a renderer, its programs are made while
+   *  that one gets on with other things. Throws if one can't be. */
+  made(): boolean;
   /** False when it can't (the context was lost): the canvas draws it all. */
   /** `hurried` leaves the leaves' outlines off, their tone kept, on a plant
    *  where a foot is under that many pixels: over half of what a yard of
@@ -871,7 +874,6 @@ precision highp float;
 uniform mat4 uM;
 uniform vec2 uView;
 uniform float uDpr;
-uniform vec3 uFw;
 uniform mat3x2 uLJ;
 uniform vec3 uAt;
 uniform vec2 uSun;
@@ -884,7 +886,7 @@ uniform vec4 uGoldCol;
 uniform float uGold;
 layout(location = 0) in vec3 iB;
 layout(location = 1) in vec3 iT;
-layout(location = 2) in float iTone;
+layout(location = 2) in float iKey;
 out vec4 vC;
 out vec2 vL;
 flat out vec3 vG;
@@ -896,9 +898,8 @@ const int FAN[9] = int[](0, 1, 2, 0, 2, 3, 0, 3, 4);
 const int QUAD[9] = int[](0, 1, 2, 0, 2, 3, 0, 0, 0);
 const vec2 CORNER[9] = vec2[](vec2(0.0, -1.0), vec2(0.0, 1.0), vec2(1.0, -1.0), vec2(0.0, 1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(0.0, -1.0), vec2(0.0, -1.0), vec2(0.0, -1.0));
 void main() {
-  float d = -dot(uFw, iT) / uBlade.x;
-  float band = d < 0.0 ? 0.0 : 1.0 + min(3.0, floor(d * 4.4));
-  float key = band * 5.0 + iTone;
+  float key = iKey;
+  float band = floor(key / 5.0 + 0.01);
   float side = 0.0;
   bool on = true;
   if (uMode > 1.5) on = abs(band - uPick.x) < 0.5;
@@ -1095,21 +1096,29 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 
-  const shader = (type: number, src: string) => {
-    const s = gl.createShader(type)!;
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
-    return s;
-  };
+  // Every program is started before any is asked after: the browser makes
+  // them side by side, where asking makes the page wait for that one.
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const asked: { p: WebGLProgram; check: () => void }[] = [];
   const program = (vs: string, fs: string, names: string[]) => {
     const p = gl.createProgram()!;
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+    const shaders = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const).map(([type, src]) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      gl.attachShader(p, s);
+      return s;
+    });
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     const u: Uniforms = {};
-    for (const n of names) u[n] = gl.getUniformLocation(p, n);
+    asked.push({
+      p,
+      check() {
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+          throw new Error(shaders.map((s) => gl.getShaderInfoLog(s)).find(Boolean) ?? gl.getProgramInfoLog(p) ?? "link");
+        for (const n of names) u[n] = gl.getUniformLocation(p, n);
+      },
+    });
     return { p, u };
   };
   let disposed = false, materialRevision = 0;
@@ -1150,7 +1159,6 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     "uM",
     "uView",
     "uDpr",
-    "uFw",
     "uLJ",
     "uAt",
     "uSun",
@@ -1182,8 +1190,17 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     "uFinger",
     "uA",
   ]);
-  gl.useProgram(fleck.p);
-  gl.uniform2fv(fleck.u.uFinger, CT_FINGERS.flat());
+  let allMade = false;
+  const made = () => {
+    if (allMade) return true;
+    if (host && parallel && asked.some(({ p }) => !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
+    for (const { check } of asked) check();
+    gl.useProgram(fleck.p);
+    gl.uniform2fv(fleck.u.uFinger, CT_FINGERS.flat());
+    return (allMade = true);
+  };
+  // With the canvas to itself, it waits for them.
+  if (!host) made();
 
   let lost = false;
   const onLost = (e: Event) => {
@@ -1359,6 +1376,12 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
      *  whether each inks a pixel once), by its place in `ops` */
     lobes: { rec: Uint8Array; c: Float64Array; level: Uint8Array } | null;
     lobeDraws: { first: number; count: number; once: boolean }[][];
+    /** a yucca's blades, kept here to be put in the order they're drawn;
+     *  the way the view last faced when they were, and where each bucket
+     *  (`pick` on an `Op`) begins */
+    blades: { rec: Float32Array; faced: string; from: number[] } | null;
+    /** how big the biggest lobe or ellipse of each op is, feet */
+    big: number[];
     ops: Op[];
     wide: boolean;
     used: boolean;
@@ -1404,7 +1427,17 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
                 : null,
     );
     const lobes = b.lobes.byteLength ? { rec: b.lobes, c: b.lobeC, level: b.lobeLevel } : null;
-    return { vbo, ibo, vao, sbo, fbo, kbo, ebo, bbo, inst, lobes, lobeDraws: [], ops: b.ops, wide: b.index instanceof Uint32Array, used: true };
+    const floats = (u: Uint8Array) => new Float32Array(u.buffer, u.byteOffset, u.byteLength >> 2);
+    const [lf, ef] = [floats(b.lobes), floats(b.ellipses)];
+    const big = b.ops.map((op) => {
+      let r = 0;
+      if (op.kind === "lobes") for (let j = op.first; j < op.first + op.count; j++) r = Math.max(r, lf[(j * LSTRIDE) / 4 + 3], lf[(j * LSTRIDE) / 4 + 4]);
+      else if (op.kind === "ellipses")
+        for (let j = op.first; j < op.first + op.count; j++) r = Math.max(r, Math.hypot(...ef.subarray((j * ESTRIDE) / 4 + 6, (j * ESTRIDE) / 4 + 15)) * (op.mode ? 1.75 : 1));
+      return r;
+    });
+    const blades = b.blades.byteLength ? { rec: floats(b.blades), faced: "", from: [] } : null;
+    return { vbo, ibo, vao, sbo, fbo, kbo, ebo, bbo, inst, lobes, lobeDraws: [], blades, big, ops: b.ops, wide: b.index instanceof Uint32Array, used: true };
   };
   const free = (m: OnCard) => {
     gl.deleteVertexArray(m.vao);
@@ -1425,17 +1458,55 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
   const lobeBuf = gl.createBuffer()!;
   const lobeVao = gl.createVertexArray()!;
   let lobeBytes = new Uint8Array(LSTRIDE * 1024);
-  // Rim points round a smooth lobe: a fan this fine is round to a tenth of
-  // a pixel at a lobe a hundred across.
+  /** Rim points round a smooth lobe or an ellipse, up to `most`: as many as
+   *  keep it round to a tenth of a pixel at that radius, in the picture's
+   *  own pixels; or to a third, in a hurry. */
+  const rimOf = (r: number, most: number, hurried: boolean) => {
+    const off = hurried ? 0.34 : 0.1;
+    return r <= off * 2 ? 8 : Math.min(most, Math.max(8, Math.ceil(Math.PI / Math.acos(1 - off / r))));
+  };
   const LOBE_SEG = 64;
-  // And round an ellipse (a cactus's knob, an agave's heart).
   const ELLIPSE_SEG = 48;
+  /** A yucca's blades into the order of their passes, for the way the view
+   *  faces: each pass's are then together, and it draws only those. */
+  const bladeOut = { f: new Float32Array(0), n: new Int32Array(0) };
+  const sortBlades = (m: OnCard, fw: number[]) => {
+    const b = m.blades!;
+    const faced = fw.join();
+    if (b.faced === faced) return;
+    b.faced = faced;
+    const op = m.ops.find((o) => o.kind === "blades");
+    const len = op?.kind === "blades" ? op.len : 1;
+    const { rec } = b;
+    const per = BSTRIDE / 4;
+    const n = rec.length / per;
+    if (bladeOut.n.length < n) bladeOut.n = new Int32Array(n);
+    if (bladeOut.f.length < rec.length) bladeOut.f = new Float32Array(rec.length);
+    const counts = new Array(26).fill(0);
+    for (let i = 0, o = 0; i < n; i++, o += per) {
+      const d = -(fw[0] * rec[o + 3] + fw[1] * rec[o + 4] + fw[2] * rec[o + 5]) / len;
+      const key = (d < 0 ? 0 : 1 + Math.min(3, Math.floor(d * 4.4))) * 5 + rec[o + 6];
+      bladeOut.n[i] = key;
+      counts[key + 1]++;
+    }
+    for (let k = 1; k < 26; k++) counts[k] += counts[k - 1];
+    b.from = counts.slice();
+    for (let i = 0, o = 0; i < n; i++, o += per) {
+      const key = bladeOut.n[i];
+      const to = counts[key]++ * per;
+      for (let j = 0; j < 6; j++) bladeOut.f[to + j] = rec[o + j];
+      bladeOut.f[to + 6] = key;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.bbo);
+    gl.bufferData(gl.ARRAY_BUFFER, bladeOut.f.subarray(0, rec.length), gl.DYNAMIC_DRAW);
+  };
 
   let dpr = 1;
   const M = new Float32Array(16);
 
   return {
     gpu,
+    made,
     resize(W, H, s) {
       dpr = s;
       const w = Math.round(W * s);
@@ -1538,14 +1609,12 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       gl.uniformMatrix4fv(blade.u.uM, false, M);
       gl.uniform2f(blade.u.uView, W, H);
       gl.uniform1f(blade.u.uDpr, dpr);
-      gl.uniform3f(blade.u.uFw, fw[0], fw[1], fw[2]);
       gl.uniform1f(blade.u.uPass, 0);
       gl.useProgram(ellipse.p);
       gl.uniformMatrix4fv(ellipse.u.uM, false, M);
       gl.uniform2f(ellipse.u.uView, W, H);
       gl.uniform3f(ellipse.u.uEye, eye[0], eye[1], eye[2]);
       gl.uniform3f(ellipse.u.uFw, fw[0], fw[1], fw[2]);
-      gl.uniform1f(ellipse.u.uSeg, ELLIPSE_SEG);
       gl.useProgram(flower.p);
       gl.uniformMatrix4fv(flower.u.uM, false, M);
       gl.uniform2f(flower.u.uView, W, H);
@@ -1793,23 +1862,33 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       /* the plants, far first */
       for (const m of plants.values()) m.used = false;
       gl.enable(gl.DEPTH_TEST);
+      // A plant's body gives way to its plan mark as the view goes flat —
+      // but a pool's, which is its footprint.
+      const alphaOf = (p: GLPlant) => (p.planBody ? 1 : bodyA);
+      /** Out of the picture altogether, with room for what hangs over. */
+      const outside = (p: GLPlant) => {
+        if (p.planBody) return false;
+        const c = [p.x - view.eye[0], p.h / 2 - view.eye[1], p.z - view.eye[2]];
+        const [X, Y, Z] = [dot(c, rt), dot(c, up), dot(c, fw)];
+        const R = Math.hypot(p.rw * 1.4 + 0.5, p.h * 0.7 + 0.5);
+        if (Z < -R) return true;
+        const past = (v: number, edge: number) => (v * focal - edge * Z) / Math.hypot(focal, edge) > R;
+        return past(X, W - mx) || past(-X, mx) || past(Y, my) || past(-Y, H - my);
+      };
       const order = list
         .map((p) => {
           const k = plantKey(p);
           const m = plants.get(k);
           if (m) m.used = true;
-          return { p, k, d: depth(p.x, p.z) };
+          return { p, k, d: depth(p.x, p.z), out: outside(p) };
         })
         .sort((a, b) => b.d - a.d);
-      // A plant's body gives way to its plan mark as the view goes flat —
-      // but a pool's, which is its footprint.
-      const alphaOf = (p: GLPlant) => (p.planBody ? 1 : bodyA);
       if (order.some(({ p }) => alphaOf(p) > 0)) {
         // Each tree's lobes far first, as the canvas sorts them, and the
         // ebony's in bands, a tone at a time: laid out for every tree, then
         // sent to the card at once.
         let lobeN = 0;
-        for (const { p, k } of order) {
+        for (const { p, k, out } of order) {
           if (!(alphaOf(p) > 0)) continue;
           let m = plants.get(k);
           if (!m) {
@@ -1817,6 +1896,8 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
             plants.set(k, m);
           }
           m.used = true;
+          if (out) continue;
+          if (m.blades) sortBlades(m, fw);
           const lobes = m.lobes;
           if (!lobes) continue;
           m.ops.forEach((op, i) => {
@@ -1867,13 +1948,15 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
           gl.bufferData(gl.ARRAY_BUFFER, lobeBytes.subarray(0, lobeN * LSTRIDE), gl.DYNAMIC_DRAW);
         }
 
-        for (const { k, p, d } of order) {
+        for (const { k, p, d, out } of order) {
           const pa = alphaOf(p);
           const grown = p.up ?? 1;
-          if (!(pa > 0) || grown < 0.01) continue;
+          if (!(pa > 0) || grown < 0.01 || out) continue;
           sizeTo(grown, p.x, p.z);
           const card = plants.get(k)!;
           const foot = (focal / Math.max(d, 1)) * grown;
+          // A foot of its nearest side, in the picture's own pixels.
+          const near = (focal / Math.max(d - Math.max(p.rw, p.h), 1)) * grown * dpr;
           const marks = new Map<number, number>();
           const markOf = (g: number) => {
             let v = marks.get(g);
@@ -1972,7 +2055,9 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
               gl.uniform1f(ellipse.u.uGold, p.gold ? 1 : 0);
               gl.uniform1f(ellipse.u.uA, opA);
               gl.depthMask(op.depth !== false);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, ELLIPSE_SEG * 3, op.count);
+              const seg = rimOf(card.big[i] * near, ELLIPSE_SEG, hurried > 0);
+              gl.uniform1f(ellipse.u.uSeg, seg);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, seg * 3, op.count);
               gl.depthMask(false);
             } else if (op.kind === "blades") {
               bind(blade);
@@ -1990,7 +2075,14 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
               gl.uniform4f(blade.u.uGoldCol, g[0] / 255, g[1] / 255, g[2] / 255, g[3] / 255);
               gl.uniform1f(blade.u.uGold, p.gold ? 1 : 0);
               gl.uniform1f(blade.u.uA, opA);
-              gl.drawArraysInstanced(gl.TRIANGLES, 0, 9, op.count);
+              // Its buckets lie next to each other (`sortBlades`).
+              const { from } = card.blades!;
+              const keys = op.mode === 2 ? [op.pick[0] * 5, op.pick[0] * 5 + 4] : [op.pick[0], Math.max(op.pick[0], op.pick[2])];
+              const first = from[keys[0]];
+              const count = from[keys[1] + 1] - first;
+              if (!count) return;
+              bladePointers(card.bbo, first);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, 9, count);
             } else if (op.kind === "dyn") {
               const db = new MeshBuilder();
               op.build(cam, db);
@@ -2022,7 +2114,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
             } else if (op.kind === "lobes") {
               bind(lobe);
               gl.bindVertexArray(lobeVao);
-              const seg = op.ragged ? 9 : LOBE_SEG;
+              const seg = op.ragged ? 9 : rimOf(card.big[i] * near, LOBE_SEG, hurried > 0);
               gl.uniform1f(lobe.u.uSeg, seg);
               gl.uniform1f(lobe.u.uRagged, op.ragged ? 1 : 0);
               gl.uniform1f(lobe.u.uGold, p.gold ? 1 : 0);

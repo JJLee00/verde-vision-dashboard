@@ -4,10 +4,9 @@
 .vv-tools {
   display:flex; align-items:center; gap:5px;
   padding:8px; border-radius:20px;
-  background:linear-gradient(165deg,#faf3e4f5,#e7dfcdef);
+  background:linear-gradient(165deg,#f9f2e3,#e7dfcd);
   border:1px solid #74674755;
   box-shadow:inset 0 1px 0 #fffc,0 12px 30px -12px #40341a55,0 2px 4px #3c30151a;
-  backdrop-filter:blur(16px);
 }
 .vv-tools>button {height:68px; width:56px; font-size:11px; cursor:pointer; color:#354235}
 .vv-tools>button:disabled{cursor:default;opacity:.39}
@@ -29,7 +28,7 @@
 /* ── In coloured pencil (pencil-bar.tsx) ── */
 .vv-tools.vv-pencil {
   position:relative; gap:7px; padding:8px 10px; margin-bottom:9px; border:0; border-radius:0;
-  background:none; box-shadow:none; backdrop-filter:none;
+  background:none; box-shadow:none;
   animation:vv-drawn .32s ease-out;
 }
 @keyframes vv-drawn{from{opacity:0;transform:translateY(5px)}}
@@ -55,7 +54,7 @@
   --wall:#c9432f; --deep:#98302f; --facet:#b53a30; --lit:#ffd05c; --chalk:#fffaf0;
   align-self:stretch; justify-content:center; align-items:flex-start; gap:9px;
   padding:20px 16px 9px; border:0; border-top:6px solid var(--lit); border-radius:0;
-  background:var(--wall); box-shadow:none; backdrop-filter:none;
+  background:var(--wall); box-shadow:none;
   animation:vv-rise .3s cubic-bezier(.2,.8,.3,1);
 }
 @keyframes vv-rise{from{transform:translateY(100%)}}

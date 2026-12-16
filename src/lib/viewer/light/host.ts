@@ -110,13 +110,21 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
   if (!layer) return null;
   gl.activeTexture(gl.TEXTURE0);
 
-  const at = programs.map((p) => ({
-    p,
-    u: Object.fromEntries(NAMES.map((n) => [n, gl.getUniformLocation(p, n)])) as Record<(typeof NAMES)[number], WebGLUniformLocation | null>,
-  }));
+  let at: { p: WebGLProgram; u: Record<(typeof NAMES)[number], WebGLUniformLocation | null> }[] = [];
+  /** Whether its programs are made, and it can draw. */
+  const made = () => {
+    if (at.length) return true;
+    if (!layer.made()) return false;
+    at = programs.map((p) => ({
+      p,
+      u: Object.fromEntries(NAMES.map((n) => [n, gl.getUniformLocation(p, n)])) as Record<(typeof NAMES)[number], WebGLUniformLocation | null>,
+    }));
+    return true;
+  };
 
   return {
     layer,
+    made,
     /** Draws into whatever is bound. False when the context is lost. */
     run(r: Run, yard: GLYard, plants: GLPlant[]): boolean {
       run = r;
