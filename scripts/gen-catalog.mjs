@@ -146,7 +146,11 @@ const plants = chunks.map((chunk) => {
     const m = chunk.match(new RegExp(field + String.raw`:\s*(-?[\d.]+)`));
     return m ? Number(m[1]) : null;
   };
-  const str = (field) => chunk.match(new RegExp(field + String.raw`:\s*"([^"]+)"`))?.[1] ?? null;
+  // Swift text may hold escaped quotes (4' 11\" long), which don't end it.
+  const str = (field) => {
+    const m = chunk.match(new RegExp(field + String.raw`:\s*"((?:[^"\\]|\\.)+)"`));
+    return m ? m[1].replace(/\\(["'\\])/g, "$1") : null;
+  };
   const enumCase = (field, map, label) => {
     const c = chunk.match(new RegExp(field + String.raw`:\s*\.(\w+)`))?.[1];
     if (!c) return null;
