@@ -1,17 +1,15 @@
 # Terra
 
-The Internal tools link at the bottom of the menu opens the workbench directly at /dashboard/terra. The optional Briefs view includes a searchable plant catalog and an in-memory brief editor. Copy or download a brief before leaving. It has no cloud queue, AI calls or plant generation endpoint.
+Open Internal tools → Terra at /dashboard/terra. The earlier queue URL redirects to the same workbench with Queue selected. The corner link returns to the dashboard.
 
-The server verifies the Supabase user on the page and access endpoint. The initial allowlist compares a fingerprint of the approved UUID. A server-only TERRA_ADMIN_USER_ID setting replaces that entry. Set it to disabled to close access. Never use a client claim or a company owner role. Session checks run on entry, on focus and every minute.
+The server checks the Supabase user on entry and on the private API routes. The wrapper rechecks access on focus and every minute. The database separately checks the approved account in terra_queue. Keep both aligned. Signed-out users should see login and receive 403 from the APIs.
 
-The workbench and queue buttons connect only to the current machine. The companion Mac server binds to loopback and limits framing to the production dashboard and the original local dashboard. Keep it on localhost. If embedding is unavailable, use the direct link on the Mac. No login tokens are passed to the local studio.
+The Mac companion binds only to loopback. Browsers with local network access can use it directly on the production dashboard. Other devices load the original studio from /api/terra/workspace with a limited adapter for the shared queue. No dashboard login tokens go to the local studio. Full chat, live camera and local asset tools remain on the Mac.
 
-Check that signed-out visitors reach login, a regular user sees no menu entry and gets 404 on the page and 403 at /api/terra/access, and the designated account can export a draft. Test the local queue with the Mac launcher running. Verify closing access in a second tab locks the page on focus.
+## Setup and releases
 
-## Greenhouse queue
+Apply migrations 026 through 028 in order. On a fresh install supply only the digest called for in 026. Keep the worker key on the production Mac. Use the private Terra repository's publish_workspace.py --publish to store the compiled client privately. Pin the returned SHA-256 in the workspace route before deploying. The server verifies that digest before unpacking the client. Keep prior packages available for rollbacks.
 
-/dashboard/terra/queue works independently of loopback connectivity. The logged-in client requests a status update every 15 seconds while visible. The Mac publishes a board only when it changes. A minute without contact marks the Mac offline. Drafts can be saved offline from the Mac, provided the device has internet access. Changes to existing items require a current version and an online worker.
+Add plant accepts a name, prompt, up to five compressed images and a top or back position. An offline Mac receives pending drafts when it reconnects. Only explicit start commands release jobs. The Mac verifies queue version, job eligibility and subscription sign-in. Commands have unique IDs and SQLite receipts to prevent duplicate execution. The worker publishes queue state and small thumbnails. The database clears completed command bodies upon acknowledgment.
 
-Migration 026 installs a private schema and two restricted functions. Run once with the placeholder replaced by a digest, never the worker key itself. The database compares the same approved account fingerprint as the server. Update both together when changing access. Do not grant general organization owners access. The database rejects mismatched users independently of the dashboard.
-
-The worker sends only queue fields and up to six small review thumbnails. Finished command bodies are cleared when acknowledged. Commands use unique IDs with transactional receipts on the Mac. A stale action is rejected, and a new draft is never a build command. Starting a build explicitly uses the Mac's signed-in Codex workflow. Keep private worker setup instructions and credentials outside the dashboard repository.
+Check both workbenches, add a waiting draft from the shared view, confirm it on the Mac and archive the test draft. Use the private repository's isolated tests for release and photo handoff without starting a real build.

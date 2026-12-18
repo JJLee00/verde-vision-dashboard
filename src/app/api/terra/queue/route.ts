@@ -9,7 +9,10 @@ async function queue(request: Request) {
   let op = "read";
   let input = {};
   if (request.method === "POST") {
-    if (request.headers.get("origin") !== new URL(request.url).origin ||
+    // Next normalizes loopback addresses. Compare against the actual browser-facing host.
+    const host = request.headers.get("host");
+    const protocol = new URL(request.url).protocol;
+    if (!host || request.headers.get("origin") !== protocol + "//" + host ||
         request.headers.get("content-type") !== "application/json") return fail(403);
     const body = await request.json().catch(() => null);
     if (!body || !["draft","edit","start","named","order","first","remove"].includes(body.op) ||
