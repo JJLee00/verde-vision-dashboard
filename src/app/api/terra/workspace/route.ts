@@ -4,7 +4,7 @@ import { canUseTerra } from "@/lib/terra-admin";
 import { createClient } from "@/lib/supabase/server";
 import { liveCatalog } from "@/lib/terra-catalog";
 
-const fingerprint = "61e18ec3dca3f4a3239e0c6a445d757592e450acea2a118746347b3f203dffb5";
+const fingerprint = "e945d187e67ebbceca841b75c0439468137593ceea9d24a9605a714a2931e27d";
 const headers = { "Cache-Control": "private, no-store" };
 let template: string | undefined;
 
