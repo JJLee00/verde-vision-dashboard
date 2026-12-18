@@ -5,7 +5,7 @@
 
 import catalog from "@/lib/catalog.json";
 
-export type CatalogSize = { size: string; price: number; laborCost: number };
+export type CatalogSize = { size: string; price: number; laborCost: number; modelName?: string };
 export type CatalogPlant = {
   key: string;
   name: string;

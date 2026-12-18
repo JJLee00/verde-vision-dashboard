@@ -22,6 +22,18 @@ const CATEGORY_LABELS: [string, string][] = [
   ["Placeholder", "Placeholders"],
 ];
 
+function modelLabels(plant: LibraryPlant) {
+  const models = [...new Set(plant.sizes.map(s => s.modelName).filter(Boolean))];
+  if (models.length < 2) return new Map<string, string>();
+  const suffixes: Record<string, string> = { Sm: "Small", Md: "Medium", Lg: "Large" };
+  const stages = models.length === 3 ? ["Small", "Medium", "Large"] : [];
+  return new Map(plant.sizes.map(s => {
+    const index = models.indexOf(s.modelName);
+    const label = suffixes[s.modelName?.slice(-2) ?? ""] ?? stages[index] ?? `Model ${index + 1}`;
+    return [s.size, index < 0 ? "—" : label] as const;
+  }));
+}
+
 const money = (n: number) =>
   "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -88,6 +100,7 @@ export function PlantLibrary({
   }, [plants, category, query]);
 
   const open = openKey ? plants.find((p) => p.key === openKey) ?? null : null;
+  const labels = open ? modelLabels(open) : new Map<string, string>();
 
   const categoryLabel =
     CATEGORY_LABELS.find(([raw]) => raw === category)?.[1] ?? category;
@@ -221,6 +234,7 @@ export function PlantLibrary({
       ) : (
         <ul className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((p) => {
+            const count = new Set(p.sizes.map(s => s.modelName).filter(Boolean)).size;
             const prices = p.sizes
               .map((s) => priceFor(p, s.size))
               .filter((n): n is number => n != null);
@@ -235,6 +249,14 @@ export function PlantLibrary({
                     {p.custom && (
                       <span className="absolute left-2.5 top-2.5 rounded-full bg-clay/90 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-[0.12em] text-card">
                         Placeholder
+                      </span>
+                    )}
+                    {count > 1 && (
+                      <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-xs font-medium text-accent shadow-sm">
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                          <path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/>
+                        </svg>
+                        {count} models
                       </span>
                     )}
                     {p.thumbnail ? (
@@ -423,6 +445,7 @@ export function PlantLibrary({
                 <thead>
                   <tr className="text-left text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-muted">
                     <th className="pb-1.5 font-semibold">Size</th>
+                    {labels.size > 0 && <th className="pb-1.5 font-semibold">Model</th>}
                     <th className="pb-1.5 text-right font-semibold">Installed price</th>
                   </tr>
                 </thead>
@@ -435,6 +458,9 @@ export function PlantLibrary({
                       return (
                         <tr key={size} className="border-t border-edge">
                           <td className="py-1.5 text-ink">{size}</td>
+                          {labels.size > 0 && (
+                            <td className="py-1.5 text-muted">{labels.get(size)}</td>
+                          )}
                           <td className="py-1.5 text-right text-ink">
                             {price != null ? money(price) : "—"}
                             {override != null && (

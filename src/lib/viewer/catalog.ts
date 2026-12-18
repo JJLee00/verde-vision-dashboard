@@ -45,6 +45,12 @@ export type SpeciesMeta = {
 };
 
 export const CATALOG: Record<string, SpeciesMeta> = {
+  WhalesTongueAgave: {"code": "WTA", "name": "Whale's Tongue Agave", "botanical": "Agave ovatifolia", "kind": "rosette", "matureHeightFt": 3.116184801567258, "renderHeightFt": 3.116184801567258, "matureWidthFt": 5.412559535872592, "prices": {"5g": 0, "15g": 0}},
+  OctopusAgave: {"code": "OA", "name": "Octopus Agave", "botanical": "Agave vilmoriniana", "kind": "rosette", "matureHeightFt": 3.8264375033341054, "renderHeightFt": 3.8264375033341054, "matureWidthFt": 7.809048171431375, "prices": {"5g": 0, "15g": 0, "24\" Box": 0}},
+  FernLeafLavender: {"code": "FLL", "name": "Fern Leaf Lavender", "botanical": "Lavandula multifida", "kind": "shrub", "matureHeightFt": 4.539938993603041, "renderHeightFt": 4.539938993603041, "matureWidthFt": 4.016666666666667, "prices": {"1g": 0, "5g": 0}},
+  EuphorbiaRoyleanaAR4: {"code": "ER", "name": "Euphorbia Royleana", "botanical": "Euphorbia Royleana", "kind": "rosette", "matureHeightFt": 4.8791465081876595, "renderHeightFt": 4.8791465081876595, "matureWidthFt": 3.0, "prices": {"5g": 0, "15g": 0, "24\" Box": 0}},
+  EuphorbiaRoyleanaAR5: {"code": "ER", "name": "Euphorbia Royleana", "botanical": "Euphorbia Royleana", "kind": "rosette", "matureHeightFt": 4.8791465081876595, "renderHeightFt": 4.8791465081876595, "matureWidthFt": 3.0, "prices": {"5g": 0, "15g": 0, "24\" Box": 0}},
+  EuphorbiaRoyleanaAR7: {"code": "ER", "name": "Euphorbia Royleana", "botanical": "Euphorbia Royleana", "kind": "rosette", "matureHeightFt": 4.8791465081876595, "renderHeightFt": 4.8791465081876595, "matureWidthFt": 3.0, "prices": {"5g": 0, "15g": 0, "24\" Box": 0}},
   "Aloe Vera": {
     code: "AV",
     name: "Aloe Vera",

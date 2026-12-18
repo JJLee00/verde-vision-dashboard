@@ -34,6 +34,12 @@ import {
   growBottlebrush,
 } from "../bodies/bottlebrush";
 import { earcut, hull3, rgb3, rgba, type Rgba } from "./geom";
+import { growWhalesTongueAgave } from "../bodies/WhalesTongueAgave";
+import { growOctopusAgave } from "../bodies/OctopusAgave";
+import { growFernLeafLavender } from "../bodies/FernLeafLavender";
+import { growEuphorbiaRoyleanaAR4 } from "../bodies/EuphorbiaRoyleanaAR4";
+import { growEuphorbiaRoyleanaAR5 } from "../bodies/EuphorbiaRoyleanaAR5";
+import { growEuphorbiaRoyleanaAR7 } from "../bodies/EuphorbiaRoyleanaAR7";
 import { flowerPalette, MeshBuilder, type Built } from "./mesh";
 import { buildSucculent, SUCCULENT_MODELS } from "./succulents";
 import { buildFurniture, furnitureReady } from "./furniture";
@@ -77,6 +83,12 @@ export type GLPlant = {
  *  palm, the firestick, and the plants drawn as their kind's glyph — and
  *  the lights and the pool, likewise. */
 export const GL_MODELS = new Set([
+  "WhalesTongueAgave",
+  "OctopusAgave",
+  "FernLeafLavender",
+  "EuphorbiaRoyleanaAR4",
+  "EuphorbiaRoyleanaAR5",
+  "EuphorbiaRoyleanaAR7",
   "TexasSage",
   "GreenHopseed",
   "WhiteDawnLantana",
@@ -136,6 +148,84 @@ export function buildPlant(p: GLPlant): Built {
   const b = new MeshBuilder();
   const { x, z, h, rw, rot, id } = p;
   switch (p.model) {
+    case "WhalesTongueAgave": {
+      const {points, faces} = growWhalesTongueAgave(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
+    case "OctopusAgave": {
+      const {points, faces} = growOctopusAgave(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
+    case "FernLeafLavender": {
+      const {points, faces} = growFernLeafLavender(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
+    case "EuphorbiaRoyleanaAR4": {
+      const {points, faces} = growEuphorbiaRoyleanaAR4(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
+    case "EuphorbiaRoyleanaAR5": {
+      const {points, faces} = growEuphorbiaRoyleanaAR5(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
+    case "EuphorbiaRoyleanaAR7": {
+      const {points, faces} = growEuphorbiaRoyleanaAR7(x,z,h,rw,rot);
+      const start = b.tri.length;
+      for (const [i,j,k,color] of faces) {
+        const base = b.verts, col = rgba(color);
+        b.vert(...points[i], col, GOLD_8);
+        b.vert(...points[j], col, GOLD_8);
+        b.vert(...points[k], col, GOLD_8);
+        b.tri.push(base,base+1,base+2);
+      }
+      b.tris(start,true,false);
+      break;
+    }
     case "TexasSage":
       sage(b, x, z, h, rw, id);
       break;

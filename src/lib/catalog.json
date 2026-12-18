@@ -1,6 +1,6 @@
 {
   "source": "Verde-Vision app PlantItem.sampleCatalog (incl. FurnitureCatalog.swift)",
-  "generatedAt": "2026-12-17",
+  "generatedAt": "2026-12-18",
   "sizeOrder": [
     "1g",
     "5g",
@@ -26,6 +26,152 @@
     "Each": 0
   },
   "plants": [
+    {
+      "key": "euphorbia royleana",
+      "name": "Euphorbia Royleana",
+      "botanicalName": "Euphorbia Royleana",
+      "category": "Succulent",
+      "thumbnail": "euphorbiaroyleana_thumb",
+      "sizes": [
+        {
+          "size": "5g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "EuphorbiaRoyleanaAR7"
+        },
+        {
+          "size": "15g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1.856353591,
+          "modelName": "EuphorbiaRoyleanaAR5"
+        },
+        {
+          "size": "24\" Box",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 2.729281768,
+          "modelName": "EuphorbiaRoyleanaAR4"
+        }
+      ],
+      "matureHeightFt": 4.8791465,
+      "matureWidthFt": 3,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": null,
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "fern leaf lavender",
+      "name": "Fern Leaf Lavender",
+      "botanicalName": "Lavandula multifida",
+      "category": "Shrub",
+      "thumbnail": "fernleaflavender_thumb",
+      "sizes": [
+        {
+          "size": "1g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "FernLeafLavender"
+        },
+        {
+          "size": "5g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1.970149254,
+          "modelName": "FernLeafLavender"
+        }
+      ],
+      "matureHeightFt": 4.539939,
+      "matureWidthFt": 4.0166667,
+      "sun": "Full Sun",
+      "water": "Moderate",
+      "origin": null,
+      "description": null,
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "octopus agave",
+      "name": "Octopus Agave",
+      "botanicalName": "Agave vilmoriniana",
+      "category": "Succulent",
+      "thumbnail": "octopusagave_thumb",
+      "sizes": [
+        {
+          "size": "5g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "OctopusAgave"
+        },
+        {
+          "size": "15g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1.666666667,
+          "modelName": "OctopusAgave"
+        },
+        {
+          "size": "24\" Box",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 2.333333333,
+          "modelName": "OctopusAgave"
+        }
+      ],
+      "matureHeightFt": 3.8264375,
+      "matureWidthFt": 7.8090482,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": null,
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
+    {
+      "key": "whale s tongue agave",
+      "name": "Whale's Tongue Agave",
+      "botanicalName": "Agave ovatifolia",
+      "category": "Succulent",
+      "thumbnail": "whalestongueagave_thumb",
+      "sizes": [
+        {
+          "size": "5g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1,
+          "modelName": "WhalesTongueAgave"
+        },
+        {
+          "size": "15g",
+          "price": 0,
+          "laborCost": 0,
+          "heightMultiplier": 1.666666667,
+          "modelName": "WhalesTongueAgave"
+        }
+      ],
+      "matureHeightFt": 3.1161848,
+      "matureWidthFt": 5.4125595,
+      "sun": "Full Sun",
+      "water": "Low",
+      "origin": null,
+      "description": null,
+      "coldToleranceFahrenheit": null,
+      "bloomPeriod": null,
+      "growthRate": null,
+      "lifespan": null
+    },
     {
       "key": "aloe vera",
       "name": "Aloe Vera",

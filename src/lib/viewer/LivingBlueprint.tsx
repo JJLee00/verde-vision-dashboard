@@ -1,4 +1,10 @@
 "use client";
+import { growWhalesTongueAgave } from "./bodies/WhalesTongueAgave";
+import { growOctopusAgave } from "./bodies/OctopusAgave";
+import { growFernLeafLavender } from "./bodies/FernLeafLavender";
+import { growEuphorbiaRoyleanaAR4 } from "./bodies/EuphorbiaRoyleanaAR4";
+import { growEuphorbiaRoyleanaAR5 } from "./bodies/EuphorbiaRoyleanaAR5";
+import { growEuphorbiaRoyleanaAR7 } from "./bodies/EuphorbiaRoyleanaAR7";
 
 // Living-blueprint 3D viewer: draws the ProjectFile the Vision Pro app
 // syncs (placements, boundary, features, hardscape) as a stylized
@@ -5922,6 +5928,96 @@ export function LivingBlueprint({
 
       ctx!.globalAlpha = bodyA * fade;
       const body = () => {
+        if (inst.model === "WhalesTongueAgave") {
+          const {points,faces} = growWhalesTongueAgave(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
+        if (inst.model === "OctopusAgave") {
+          const {points,faces} = growOctopusAgave(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
+        if (inst.model === "FernLeafLavender") {
+          const {points,faces} = growFernLeafLavender(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
+        if (inst.model === "EuphorbiaRoyleanaAR4") {
+          const {points,faces} = growEuphorbiaRoyleanaAR4(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
+        if (inst.model === "EuphorbiaRoyleanaAR5") {
+          const {points,faces} = growEuphorbiaRoyleanaAR5(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
+        if (inst.model === "EuphorbiaRoyleanaAR7") {
+          const {points,faces} = growEuphorbiaRoyleanaAR7(x,z,h,rw,symRot);
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
         if (meta.kind === "furniture") {
           const b = furnitureBody(inst.model);
           if (b) paintFurniture(ctx!, b, P, eye, { x, z, rot: symRot, gold: sel || hover, lw, W, H, spanPx: ftPx(x, z, b.span) });
