@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { relayTerra } from "./voice-bridge";
+
 const mac = "http://localhost:4319";
 export function Studio() {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -16,8 +18,13 @@ export function Studio() {
     const hosted = "/api/terra/workspace" + hash;
     let timeout: number | undefined;
     function connected(event: MessageEvent) {
-      if (event.source !== frame.current?.contentWindow || event.data !== "terra:ready" ||
+      if (!frame.current || event.source !== frame.current.contentWindow ||
           event.origin !== new URL(frame.current.src).origin) return;
+      if (event.data?.type === "terra:request" && event.ports.length===1) {
+        void relayTerra(event.ports[0],event.data.body,event.data.queue===true);
+        return;
+      }
+      if (event.data !== "terra:ready") return;
       clearTimeout(timeout);
       show(true);
     }
