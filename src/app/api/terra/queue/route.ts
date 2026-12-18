@@ -12,20 +12,13 @@ async function queue(request: Request) {
     if (request.headers.get("origin") !== new URL(request.url).origin ||
         request.headers.get("content-type") !== "application/json") return fail(403);
     const body = await request.json().catch(() => null);
-    if (!body || !["draft","edit","start","first","remove"].includes(body.op) ||
+    if (!body || !["draft","start","first","remove"].includes(body.op) ||
         typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id)) return fail(400);
     op = body.op;
-    if (op === "draft" || op === "edit") {
+    if (op === "draft") {
       if (typeof body.name !== "string" || !body.name.trim() || body.name.length > 120 ||
           typeof body.brief !== "string" || body.brief.length > 4000) return fail(400);
-      const photos = body.photos ?? [];
-      if (!Array.isArray(photos) || photos.length > 5 || photos.some((photo: unknown) =>
-        typeof photo === "string" ? (!photo.startsWith("data:image/jpeg;base64,") || photo.length > 480000)
-        : !(op === "edit" && typeof photo === "number" && Number.isInteger(photo) && photo >= 0 && photo < 5)
-      )) return fail(400);
-      if (op === "edit" && (typeof body.target !== "string" || typeof body.version !== "string")) return fail(400);
-      input = { id: body.id, name: body.name.trim(), brief: body.brief, photos, front: body.front === true,
-        ...(op === "edit" ? { target: body.target, version: body.version } : {}) };
+      input = { id: body.id, name: body.name.trim(), brief: body.brief };
     } else {
       if (typeof body.target !== "string" || typeof body.version !== "string") return fail(400);
       input = { id: body.id, target: body.target, version: body.version };
