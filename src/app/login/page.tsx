@@ -33,7 +33,7 @@ export default function LoginPage() {
     }
 
     const studio = new URLSearchParams(window.location.search).get("studio");
-    router.push(studio === "terra" ? "/dashboard/terra" : "/dashboard");
+    router.push(studio === "queue" ? "/dashboard/terra/queue" : studio === "terra" ? "/dashboard/terra" : "/dashboard");
     router.refresh();
   }
 

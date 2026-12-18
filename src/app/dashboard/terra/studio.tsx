@@ -1,5 +1,6 @@
 "use client";
 
+import { readQueue } from "./queue/client";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,18 @@ export function Studio({ plants }: { plants: Plant[] }) {
   const [name, rename] = useState("");
   const [notes, edit] = useState("");
   const [copied, message] = useState("");
+  const [posting, setPosting] = useState(false);
+  const ticket = useRef({ text: "", id: "" });
+  async function submitDraft() {
+    const text = JSON.stringify([name,notes]);
+    if (ticket.current.text !== text) ticket.current = { text, id: crypto.randomUUID() };
+    setPosting(true);
+    try {
+      await readQueue("", { op:"draft", id:ticket.current.id, name, brief:notes });
+      message("Saved to the greenhouse. Start the build from the queue.");
+    } catch { message("Could not confirm delivery. Check the queue or retry."); }
+    finally { setPosting(false); }
+  }
   const [attempt, retry] = useState(0);
   const [section, setSection] = useState("workbench");
 
@@ -64,7 +77,8 @@ export function Studio({ plants }: { plants: Plant[] }) {
     <div className="flex h-dvh flex-col">
       <header className="flex items-center justify-between border-b border-rule bg-card px-4 py-3 text-sm sm:px-8">
         <Link href="/dashboard" className="text-accent">← Dashboard</Link>
-        <span className="font-serif text-2xl">Terra</span>
+        <span className="hidden font-serif text-2xl sm:block">Terra</span>
+        <Link href="/dashboard/terra/queue" className="text-accent">Greenhouse</Link>
         {local ? <button onClick={() => setStatus("library")} className="text-accent">Briefs</button> :
           <span aria-hidden="true" />}
       </header>
@@ -82,7 +96,7 @@ export function Studio({ plants }: { plants: Plant[] }) {
           <h1 className="font-serif text-3xl">Connect to Terra</h1>
           <p className="my-5 text-sm leading-relaxed text-muted">
             Open Terra on this Mac and allow device access if your browser asks.
-            On another device, you can still use Briefs.
+            On another device, open the Greenhouse to manage builds.
           </p>
           <button className={action} onClick={() => { retry(n => n + 1); setStatus("connecting"); }}>Retry</button>
           <a className="ml-5 text-sm underline" href={origin + "/#" + section} target="_blank" rel="noreferrer">Open directly</a>
@@ -106,15 +120,16 @@ export function Studio({ plants }: { plants: Plant[] }) {
               <h2 className="font-serif text-3xl">Plant brief</h2>
               {plant && <p className="my-2 text-sm italic text-muted">{plant.botanicalName} · {plant.matureHeightFt}′ tall × {plant.matureWidthFt}′ wide</p>}
               <label className="my-4 block text-sm">Plant name
-                <input className={field + " mt-2"} value={name} placeholder="New or existing plant"
+                <input className={field + " mt-2"} disabled={posting} maxLength={120} value={name} placeholder="New or existing plant"
                   onChange={e => { rename(e.target.value); select(undefined); message(""); }} />
               </label>
               <label className="block text-sm">Model notes
-                <textarea rows={5} className={field + " mt-2"} value={notes} placeholder="Shape, dimensions, foliage and reference details…"
+                <textarea rows={5} className={field + " mt-2"} disabled={posting} maxLength={4000} value={notes} placeholder="Shape, dimensions, foliage and reference details…"
                   onChange={e => { edit(e.target.value); message(""); }} />
               </label>
-              <p className="my-4 text-xs leading-relaxed text-muted">This draft stays on this page. Download it before leaving or copy it into the Mac workbench. It won’t enter the queue automatically.</p>
-              {name.trim() && <div className="flex items-center gap-5">
+              <p className="my-4 text-xs leading-relaxed text-muted">Add a draft to the greenhouse to see it on other devices. Builds start separately.</p>
+              {name.trim() && <div className="flex flex-wrap items-center gap-4">
+                <button className={action} disabled={posting} onClick={submitDraft}>Add to greenhouse</button>
                 <a className={action} href={"data:text/plain;charset=utf-8," + encodeURIComponent(brief)} download="Terra-brief.txt">Download brief</a>
                 <button className="text-sm underline" onClick={async () => {
                   try { await navigator.clipboard.writeText(brief); message("Brief copied"); }
