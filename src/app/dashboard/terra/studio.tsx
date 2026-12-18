@@ -21,6 +21,7 @@ export function Studio({ plants }: { plants: Plant[] }) {
   const [name, rename] = useState("");
   const [notes, edit] = useState("");
   const [copied, message] = useState("");
+  const [attempt, retry] = useState(0);
   const [section, setSection] = useState("workbench");
 
   useEffect(() => {
@@ -31,11 +32,11 @@ export function Studio({ plants }: { plants: Plant[] }) {
       }).catch(() => null);
       if (!active) return;
       if (response?.status !== 204) setStatus("locked");
-      else setStatus(s => s === "checking" ? "library" : s);
+      else setStatus(s => s === "checking" ? "connecting" : s);
     }
     function onReady(event: MessageEvent) {
       if (event.origin === origin && event.source === frame.current?.contentWindow &&
-          event.data === "terra:ready") setStatus(s => s === "connecting" ? "ready" : s);
+          event.data === "terra:ready") setStatus(s => s === "connecting" || s === "offline" ? "ready" : s);
     }
     window.addEventListener("message", onReady);
     window.addEventListener("focus", verify);
@@ -51,36 +52,47 @@ export function Studio({ plants }: { plants: Plant[] }) {
 
   useEffect(() => {
     if (status !== "connecting") return;
-    const timer = window.setTimeout(() => setStatus("offline"), 20000);
+    const timer = window.setTimeout(() => setStatus(s => s === "connecting" ? "offline" : s), 6500);
     return () => clearTimeout(timer);
   }, [status]);
 
   const results = plants.filter(p =>
     [p.name, p.botanicalName, p.category].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const brief = [name.trim(), plant?.botanicalName, notes.trim()].filter(Boolean).join("\n");
-  const local = status === "connecting" || status === "ready";
+  const local = status === "connecting" || status === "ready" || status === "offline";
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex items-center justify-between border-b border-rule bg-card px-4 py-3 text-sm sm:px-8">
         <Link href="/dashboard" className="text-accent">← Dashboard</Link>
         <span className="font-serif text-2xl">Terra</span>
-        {local ? <button onClick={() => setStatus("library")}>Back to briefs</button> :
-          <span className="text-xs text-muted">Plant studio</span>}
+        {local ? <button onClick={() => setStatus("library")} className="text-accent">Briefs</button> :
+          <span aria-hidden="true" />}
       </header>
       {status === "locked" && <a className="m-auto underline" href="/dashboard/terra">Check your sign-in again</a>}
       {status === "checking" && <p className="m-auto">Checking access…</p>}
       {local && <>
         {status === "connecting" && <p className="m-auto" role="status">Connecting to Terra on this Mac…</p>}
-        <iframe ref={frame} title="Terra plant studio"
+        <iframe key={attempt} ref={frame} title="Terra plant studio"
           className={status === "ready" ? "min-h-0 w-full flex-1 border-0" : "invisible absolute inset-0 h-full w-full"}
           allow="microphone; loopback-network; local-network-access" referrerPolicy="origin"
           src={origin + "/dashboard-studio#" + section} />
       </>}
-      {(status === "library" || status === "offline") &&
+      {status === "offline" && (
+        <div className="m-auto max-w-md p-6 text-center" role="status">
+          <h1 className="font-serif text-3xl">Connect to Terra</h1>
+          <p className="my-5 text-sm leading-relaxed text-muted">
+            Open Terra on this Mac and allow device access if your browser asks.
+            On another device, you can still use Briefs.
+          </p>
+          <button className={action} onClick={() => { retry(n => n + 1); setStatus("connecting"); }}>Retry</button>
+          <a className="ml-5 text-sm underline" href={origin + "/#" + section} target="_blank" rel="noreferrer">Open directly</a>
+        </div>
+      )}
+      {status === "library" &&
         <div className="mx-auto w-full max-w-7xl overflow-y-auto px-5 py-8 sm:px-10">
           <div className="mb-8 flex flex-wrap items-center justify-between gap-5">
             <div>
-              <h1 className="font-serif text-5xl">Plant studio</h1>
+              <h1 className="font-serif text-5xl">Briefs</h1>
               <p className="mt-2 text-sm text-muted">Prepare a brief here. Open the workbench on your Mac to build it.</p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -89,10 +101,6 @@ export function Studio({ plants }: { plants: Plant[] }) {
                 {s === "workbench" ? "Open Mac workbench" : "Mac queue"}</button>)}
             </div>
           </div>
-          {status === "offline" && <p role="alert" className="mb-6 rounded-xl bg-card p-5 text-sm">
-            Couldn’t connect on this device. Run Open-Terra.command on the studio Mac and allow local access when prompted.
-            {" "}<a className="underline" href={origin + "/#" + section} target="_blank" rel="noreferrer">Open directly on that Mac</a>
-          </p>}
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <section className="rounded-2xl border border-rule bg-card p-6 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1">
               <h2 className="font-serif text-3xl">Plant brief</h2>

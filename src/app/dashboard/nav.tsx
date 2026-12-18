@@ -59,13 +59,6 @@ const items = [
     ),
   },
   {
-    href: "/dashboard/terra",
-    label: "Terra",
-    icon: (
-      <path d="M12 21v-8M12 16C5 16 3 12 3 7c6 0 9 4 9 9Zm0-4c0-6 3-9 9-9 0 6-3 9-9 9ZM6 21h12" />
-    ),
-  },
-  {
     href: "/dashboard/account",
     label: "Account",
     icon: (
@@ -88,14 +81,13 @@ const items = [
   },
 ];
 
-export function DashboardNav({ horizontal = false, terra }: { horizontal?: boolean; terra: boolean }) {
+export function DashboardNav({ horizontal = false }: { horizontal?: boolean }) {
   const pathname = usePathname();
 
   return (
     <nav aria-label="Dashboard">
       <ul className={horizontal ? "flex gap-1" : "space-y-1"}>
         {items.map((item) => {
-          if (item.href === "/dashboard/terra" && !terra) return null;
           const active = item.exact
             ? pathname === item.href
             : pathname.startsWith(item.href);

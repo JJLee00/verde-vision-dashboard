@@ -40,6 +40,26 @@ function Brand({ stacked = false }: { stacked?: boolean }) {
   );
 }
 
+function InternalTools({ horizontal = false }: { horizontal?: boolean }) {
+  return (
+    <nav aria-label="Internal tools" className={horizontal
+      ? "ml-3 flex items-center gap-1 border-l border-rule pl-4 pr-5"
+      : "border-t border-rule py-4"}>
+      <h2 className={`text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-muted ${horizontal ? "" : "mb-2 px-3.5"}`}>
+        Internal tools
+      </h2>
+      <Link href="/dashboard/terra" prefetch={false}
+        className="flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium text-muted transition hover:bg-card-hover hover:text-ink">
+        <svg aria-hidden="true" className="h-[18px] w-[18px] text-accent" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 21v-8M12 16C5 16 3 12 3 7c6 0 9 4 9 9Zm0-4c0-6 3-9 9-9 0 6-3 9-9 9ZM6 21h12" />
+        </svg>
+        Terra
+      </Link>
+    </nav>
+  );
+}
+
 export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -47,13 +67,14 @@ export default async function DashboardLayout({
   return (
     <div className="min-h-screen lg:flex">
       <DashboardChrome>
-        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-rule bg-card/50 px-4 py-6 lg:flex">
-          <div className="flex-1 pt-3">
+        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-rule bg-card/50 px-4 py-6 lg:flex">
+          <div className="flex-1 pb-4 pt-3">
             <p className="mb-3 px-3.5 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-faint">
               Menu
             </p>
-            <DashboardNav terra={terra} />
+            <DashboardNav />
           </div>
+          {terra && <InternalTools />}
           <div className="border-t border-rule pt-3">
             <SignOutButton />
           </div>
@@ -65,7 +86,10 @@ export default async function DashboardLayout({
           </div>
           <div className="relative">
             <div className="overflow-x-auto px-3 py-2">
-              <DashboardNav terra={terra} horizontal />
+              <div className="flex w-max items-center">
+                <DashboardNav horizontal />
+                {terra && <InternalTools horizontal />}
+              </div>
             </div>
             <div className="pointer-events-none absolute right-0 top-0 h-full w-8 bg-gradient-to-l from-paper to-transparent" />
           </div>
