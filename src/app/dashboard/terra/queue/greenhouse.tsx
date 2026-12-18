@@ -13,6 +13,7 @@ const actions = { first: "Move up", remove: "Remove", start: "Start on Mac" };
 export function Greenhouse() {
   const [queue, setQueue] = useState<Queue>();
   const [error, report] = useState("");
+  const [confirm, setConfirm] = useState<{ op: "start" | "remove"; id: string; version: string }>();
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [name, rename] = useState("");
@@ -73,8 +74,11 @@ export function Greenhouse() {
 
   function change(op: keyof typeof actions, p: Plant) {
     if (busy || !queue) return;
-    if (op === "start" && !window.confirm("Start " + p.name + " on your Mac? This uses your signed-in Codex allowance and the saved brief. Unsaved workbench edits stay on the Mac.")) return;
-    if (op === "remove" && !window.confirm("Archive " + p.name + " on the Mac and remove it from the queue?")) return;
+    if (op !== "first" && (confirm?.id !== p.id || confirm.op !== op || confirm.version !== queue.version)) {
+      setConfirm({ op, id: p.id, version: queue.version });
+      return;
+    }
+    setConfirm(undefined);
     void refresh({ id: crypto.randomUUID(), op, target: p.id, version: queue.version });
   }
 
@@ -115,11 +119,22 @@ export function Greenhouse() {
               <div className="min-w-0 flex-1">
                 <h3 className="break-words font-serif text-2xl">{p.name}</h3>
                 {p.brief && <p className="my-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{p.brief}</p>}
+                {confirm?.id === p.id && confirm.version === queue?.version ?
+                  <div className="mt-3 rounded-xl border border-edge bg-card p-4 text-sm">
+                    <p className="mb-4 leading-relaxed">{confirm.op === "start"
+                      ? "Start this build on your Mac using your Codex allowance? Only saved instructions will be used."
+                      : "Archive this draft and remove it from the queue on all devices?"}</p>
+                    <button className={button} disabled={busy || (confirm.op === "start" && (board?.paused || working))}
+                      onClick={() => change(confirm.op, p)}>
+                      {confirm.op === "start" ? "Confirm build" : "Archive draft"}
+                    </button>
+                    <button className="ml-4 text-muted" onClick={() => setConfirm(undefined)}>Cancel</button>
+                  </div> :
                 <div className="mt-3 flex flex-wrap items-center gap-5 text-sm">
                   {i === 0 ? <button className={button} disabled={busy || board?.paused || working} onClick={() => change("start",p)}>Start on Mac</button> :
                     <button className="text-accent underline disabled:opacity-50" disabled={busy} onClick={() => change("first",p)}>Move to front</button>}
                   <button className="text-muted disabled:opacity-50" disabled={busy} onClick={() => change("remove",p)}>Remove</button>
-                </div>
+                </div>}
               </div>
             </li>)}</ol>
             {pending.map(c => <div key={c.id} className="my-3 rounded-xl border border-dashed border-rule-strong p-4 text-sm" role="status">
