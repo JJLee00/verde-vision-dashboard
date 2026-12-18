@@ -181,6 +181,8 @@ const plants = chunks.map((chunk) => {
     sizes,
     matureHeightFt: num("matureHeightFt"),
     matureWidthFt: num("matureWidthFt"),
+    matureModelName: str("matureModelName"),
+    matureHeightMultiplier: num("matureHeightMultiplier"),
     sun: enumCase("sun", SUN_RAW, "sun"),
     water: enumCase("water", WATER_RAW, "water"),
     origin: str("origin"),

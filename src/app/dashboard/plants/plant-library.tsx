@@ -23,15 +23,15 @@ const CATEGORY_LABELS: [string, string][] = [
 ];
 
 function modelLabels(plant: LibraryPlant) {
-  const models = [...new Set(plant.sizes.map(s => s.modelName).filter(Boolean))];
+  const sizes = [...plant.sizes];
+  if (plant.matureModelName) {
+    sizes.push({ size: "Mature", modelName: plant.matureModelName, price: 0, laborCost: 0 });
+  }
+  const models = [...new Set(sizes.map(s => s.modelName).filter(Boolean))];
   if (models.length < 2) return new Map<string, string>();
-  const suffixes: Record<string, string> = { Sm: "Small", Md: "Medium", Lg: "Large" };
-  const stages = models.length === 3 ? ["Small", "Medium", "Large"] : [];
-  return new Map(plant.sizes.map(s => {
-    const index = models.indexOf(s.modelName);
-    const label = suffixes[s.modelName?.slice(-2) ?? ""] ?? stages[index] ?? `Model ${index + 1}`;
-    return [s.size, index < 0 ? "—" : label] as const;
-  }));
+  return new Map(sizes.map(s => [
+    s.size, s.modelName ? `Model ${models.indexOf(s.modelName) + 1}` : "—",
+  ] as const));
 }
 
 const money = (n: number) =>
@@ -234,7 +234,7 @@ export function PlantLibrary({
       ) : (
         <ul className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((p) => {
-            const count = new Set(p.sizes.map(s => s.modelName).filter(Boolean)).size;
+            const count = new Set(modelLabels(p).values()).size;
             const prices = p.sizes
               .map((s) => priceFor(p, s.size))
               .filter((n): n is number => n != null);
@@ -472,6 +472,13 @@ export function PlantLibrary({
                         </tr>
                       );
                     })}
+                  {labels.has("Mature") && (
+                    <tr className="border-t border-edge">
+                      <td className="py-1.5 text-ink">Mature</td>
+                      <td className="py-1.5 text-muted">{labels.get("Mature")}</td>
+                      <td className="py-1.5 text-right text-muted">—</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

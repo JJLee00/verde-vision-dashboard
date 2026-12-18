@@ -638,6 +638,7 @@ function appDims(field: "matureWidthFt" | "matureHeightFt"): Record<string, numb
   for (const plant of appCatalog.plants) {
     const v = plant[field];
     if (typeof v !== "number") continue;
+    if (plant.matureModelName) out[plant.matureModelName] = v;
     for (const size of plant.sizes ?? []) {
       if (size.modelName) out[size.modelName] = v;
     }

@@ -36,6 +36,8 @@ export type CatalogPlant = {
   sizes: CatalogSize[];
   matureHeightFt: number | null;
   matureWidthFt: number | null;
+  matureModelName?: string | null;
+  matureHeightMultiplier?: number | null;
 };
 
 const data = catalog as unknown as {
@@ -61,6 +63,12 @@ for (const plant of data.plants) {
     if (size.modelName && !BY_MODEL.has(size.modelName)) {
       BY_MODEL.set(size.modelName, plant);
     }
+  }
+}
+
+for (const plant of data.plants) {
+  if (plant.matureModelName && !BY_MODEL.has(plant.matureModelName)) {
+    BY_MODEL.set(plant.matureModelName, plant);
   }
 }
 

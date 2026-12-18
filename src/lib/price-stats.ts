@@ -5,7 +5,7 @@
 
 import catalog from "@/lib/catalog.json";
 
-export type CatalogSize = { size: string; price: number; laborCost: number; modelName?: string };
+export type CatalogSize = { size: string; price: number; laborCost: number; heightMultiplier?: number; modelName?: string };
 export type CatalogPlant = {
   key: string;
   name: string;
@@ -17,6 +17,8 @@ export type CatalogPlant = {
   // the Plant Library page is the consumer.
   matureHeightFt: number | null;
   matureWidthFt: number | null;
+  matureModelName?: string | null;
+  matureHeightMultiplier?: number | null;
   sun: string | null;
   water: string | null;
   origin: string | null;
