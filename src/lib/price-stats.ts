@@ -33,7 +33,7 @@ export type UsageRow = { key: string; size: string; count: number };
 
 const SML = new Set(["Small", "Medium", "Large"]);
 
-const plants = catalog.plants as CatalogPlant[];
+
 
 // An item is "hardscape-priced" when it's sold Small/Medium/Large —
 // boulders, pools, and specimen plants like Saguaro — regardless of its
@@ -43,15 +43,16 @@ const plants = catalog.plants as CatalogPlant[];
 export const FURNITURE = "Furniture";
 const EACH = "Each";
 
-export function splitCatalog() {
+export function splitCatalog(source: {plants: CatalogPlant[]; sizeOrder: string[]} = catalog) {
+  const {plants,sizeOrder} = source;
   const furniture = (p: CatalogPlant) => p.category === FURNITURE;
   return {
     plantItems: plants.filter((p) => !furniture(p) && !p.sizes.some((s) => SML.has(s.size))),
     hardscapeItems: plants.filter((p) => !furniture(p) && p.sizes.some((s) => SML.has(s.size))),
     furnitureItems: plants.filter(furniture),
-    plantSizes: catalog.sizeOrder.filter((s) => !SML.has(s) && s !== EACH),
-    hardscapeSizes: catalog.sizeOrder.filter((s) => SML.has(s)),
-    furnitureSizes: catalog.sizeOrder.filter((s) => s === EACH),
+    plantSizes: sizeOrder.filter((s) => !SML.has(s) && s !== EACH),
+    hardscapeSizes: sizeOrder.filter((s) => SML.has(s)),
+    furnitureSizes: sizeOrder.filter((s) => s === EACH),
   };
 }
 

@@ -8,6 +8,7 @@
 // drawn without depth; the rest with it, so each leaf is hidden where a
 // nearer one covers it, as the far-first painting does.
 
+import { growTerra, terraMeshes } from "../../terra-models";
 import { growTexasSage, sageCoreRing, SAGE_COLOURS, SAGE_GOLD } from "../bodies/sage";
 import { growHopseed } from "../bodies/hopseed";
 import { growWhiteDawn, WHITE_DAWN_COLOURS, WHITE_DAWN_GOLD, WHITE_DAWN_LEAF, WD_LEVELS, WD_TONES } from "../bodies/whiteDawn";
@@ -114,7 +115,7 @@ export const GL_MODELS = new Set([
 
 /** Whether the layer can draw this model now: the plants always, and a
  *  piece of furniture once its body has arrived. */
-export const drawable = (model: string) => GL_MODELS.has(model) || furnitureReady(model);
+export const drawable = (model: string) => terraMeshes.has(model) || GL_MODELS.has(model) || furnitureReady(model);
 
 const INK_EDGE = rgba("rgba(28,42,33,0.4)");
 const GOLD_EDGE = rgba("rgba(168,123,47,0.6)");
@@ -147,6 +148,19 @@ export function plantKey(p: GLPlant) {
 export function buildPlant(p: GLPlant): Built {
   const b = new MeshBuilder();
   const { x, z, h, rw, rot, id } = p;
+  const imported = growTerra(p.model,x,z,h,rw,rot);
+  if (imported) {
+    const {points,faces} = imported;
+    for (const [i,j,k,color] of faces) {
+      const base = b.verts, col = rgba(color);
+      b.vert(...points[i],col,GOLD_8);
+      b.vert(...points[j],col,GOLD_8);
+      b.vert(...points[k],col,GOLD_8);
+      b.tri.push(base,base+1,base+2);
+    }
+    b.tris(0,true,false);
+    return b.finish();
+  }
   switch (p.model) {
     case "WhalesTongueAgave": {
       const {points, faces} = growWhalesTongueAgave(x,z,h,rw,rot);

@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import { type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { serveBlueprint } from "@/lib/blueprint/serve";
@@ -23,6 +24,7 @@ export async function GET(
 ) {
   const { id } = await params;
   const download = request.nextUrl.searchParams.get("download") === "1";
+  await prepareCatalog();
   const supabase = await createClient();
 
   if (id === "fixture" && process.env.NODE_ENV === "development") {

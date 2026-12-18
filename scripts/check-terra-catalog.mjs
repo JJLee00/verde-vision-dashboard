@@ -1,0 +1,48 @@
+// In-memory storage. No network calls or production plant writes.
+import {createJiti} from "jiti";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const jiti=createJiti(import.meta.url,{alias:{"@":process.cwd()+"/src","server-only":process.cwd()+"/node_modules/next/dist/compiled/server-only/empty.js"}});
+process.env.NEXT_PUBLIC_SUPABASE_URL="https://studio.invalid";
+process.env.SUPABASE_SERVICE_ROLE_KEY="local-test";
+const {filename,liveCatalog,readImports}=await jiti.import("../src/lib/terra-catalog.ts");
+const {registerTerra}=await jiti.import("../src/lib/register-terra.ts");
+const {PLANTS,plantForModel,thumbnailURL}=await jiti.import("../src/lib/design-edit.ts");
+const {buildPlant,drawable}=await jiti.import("../src/lib/viewer/gl/shrubs.ts");
+const {splitCatalog}=await jiti.import("../src/lib/price-stats.ts");
+const {SYMBOLS}=await jiti.import("../src/lib/viewer/symbols.ts");
+const catalog=JSON.parse(readFileSync("src/lib/catalog.json"));
+const plant=structuredClone(catalog.plants[0]);
+plant.name="Catalog test";
+plant.key="catalog test";
+plant.sizes=[{...plant.sizes[0],size:'60" Box',modelName:"TestPlant"}];
+plant.matureModelName="TestPlant";
+const fixture={plant,image:"UklGRg==",models:{TestPlant:{meta:{name:plant.name},symbol:{edge:"poly"},
+ vertices:[[0,0,0],[1,0,0],[0,1,0]],faces:[[0,1,2,"#336633"]]}}};
+let published=false;
+global.fetch=async (url)=>{
+ const path=String(url);
+ if(path.includes("/object/list/"))return Response.json([{name:filename(catalog.plants[0].key)},...(published?[{name:filename(plant.key)}]:[])]);
+ assert(path.endsWith(filename(plant.key)),path);
+ return Response.json(fixture);
+};
+const before=await liveCatalog();
+assert.notEqual(before.version,"offline");
+assert.equal(before.plants.length,catalog.plants.length);
+published=true;
+const after=await liveCatalog();
+assert.notEqual(before.version,after.version);
+assert.equal(after.plants.length,before.plants.length+1);
+assert(splitCatalog(after).plantSizes.includes('60" Box'));
+assert.deepEqual(splitCatalog(after).plantItems.at(-1).sizes,plant.sizes);
+const {entries}=await readImports();
+registerTerra(entries);
+registerTerra(entries);
+assert.equal(PLANTS.filter(p=>p.key===plant.key).length,1);
+assert.equal(plantForModel("TestPlant").name,plant.name);
+assert( thumbnailURL(plantForModel("TestPlant")).startsWith("data:image/webp;"));
+assert.equal(SYMBOLS.TestPlant.edge,"poly");
+assert(drawable("TestPlant"));
+const body=buildPlant({x:0,z:0,h:3,rw:2,rot:0,g:1,scale:1,id:"test",model:"TestPlant"});
+assert(body.verts.length && body.index.length && body.ops.length);
+console.log("PASS live plant, deduplication, prices, thumbnail, plan symbol and WebGL body");

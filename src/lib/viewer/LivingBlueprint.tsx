@@ -1,4 +1,5 @@
 "use client";
+import { growTerra } from "../terra-models";
 import { growWhalesTongueAgave } from "./bodies/WhalesTongueAgave";
 import { growOctopusAgave } from "./bodies/OctopusAgave";
 import { growFernLeafLavender } from "./bodies/FernLeafLavender";
@@ -5928,6 +5929,22 @@ export function LivingBlueprint({
 
       ctx!.globalAlpha = bodyA * fade;
       const body = () => {
+        const imported = growTerra(inst.model,x,z,h,rw,symRot);
+        if (imported) {
+          const {points,faces} = imported;
+          const q = points.map(v=>P(...v));
+          const depth = ([a,b,c]:typeof faces[number])=>q[a][2]+q[b][2]+q[c][2];
+          for (const [a,b,c,color] of faces.slice().sort((u,v)=>depth(v)-depth(u))) {
+            ctx!.fillStyle = sel || hover ? GOLD : color;
+            ctx!.beginPath();
+            ctx!.moveTo(q[a][0],q[a][1]);
+            ctx!.lineTo(q[b][0],q[b][1]);
+            ctx!.lineTo(q[c][0],q[c][1]);
+            ctx!.closePath();
+            ctx!.fill();
+          }
+          return;
+        }
         if (inst.model === "WhalesTongueAgave") {
           const {points,faces} = growWhalesTongueAgave(x,z,h,rw,symRot);
           const q = points.map(v=>P(...v));

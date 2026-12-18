@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/org";
@@ -80,6 +81,7 @@ function buildFixtureData(): PageData {
 }
 
 async function loadPageData(id: string): Promise<PageData | null> {
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

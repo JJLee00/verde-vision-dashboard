@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import catalog from "@/lib/catalog.json";
+import { liveCatalog } from "@/lib/terra-catalog";
 
 /**
  * Prices feed for the Verde Vision Pro app.
@@ -102,6 +102,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Legacy bridge: grid rows as name-keyed plant items for older apps.
+  const catalog = await liveCatalog();
   const nameByKey = new Map(catalog.plants.map((p) => [p.key, p.name]));
   const bridgeItems = (priceRows ?? []).flatMap((row) => {
     const plantName = nameByKey.get(row.plant_key);

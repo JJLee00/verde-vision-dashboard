@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -159,6 +160,7 @@ function designOf(projectJson: ProjectFileJSON | null, plan: SitePlan | null, na
 }
 
 async function loadPageData(id: string): Promise<PageData | null> {
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

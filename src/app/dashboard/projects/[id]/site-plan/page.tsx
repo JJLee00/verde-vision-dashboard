@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/org";
@@ -66,6 +67,7 @@ export default async function SitePlanPage({
     );
   }
 
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

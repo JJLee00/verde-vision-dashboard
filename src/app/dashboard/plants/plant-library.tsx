@@ -262,7 +262,7 @@ export function PlantLibrary({
                     {p.thumbnail ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={`/plants/${p.thumbnail}.webp`}
+                        src={p.thumbnail.startsWith("data:image/webp;") ? p.thumbnail : `/plants/${p.thumbnail}.webp`}
                         alt={p.name}
                         className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.04]"
                         loading="lazy"
@@ -326,7 +326,7 @@ export function PlantLibrary({
               {open.thumbnail ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={`/plants/${open.thumbnail}.webp`}
+                  src={open.thumbnail.startsWith("data:image/webp;") ? open.thumbnail : `/plants/${open.thumbnail}.webp`}
                   alt={open.name}
                   className="m-auto max-h-72 object-contain"
                 />

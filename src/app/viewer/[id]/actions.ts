@@ -1,5 +1,6 @@
 "use server";
 
+import { prepareCatalog } from "@/lib/design-catalog";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { currentPublishedVersion, diffDesign, summarize } from "@/lib/versions";
@@ -22,6 +23,7 @@ export async function publishRevision(
   projectId: string,
   staged: ProjectFileJSON
 ): Promise<Result> {
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

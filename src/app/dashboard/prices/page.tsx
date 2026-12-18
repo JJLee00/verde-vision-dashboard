@@ -1,3 +1,5 @@
+import { liveCatalog } from "@/lib/terra-catalog";
+import { CatalogRefresh } from "../catalog-refresh";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { splitCatalog, aggregateUsage, coverage } from "@/lib/price-stats";
@@ -25,8 +27,8 @@ export default async function PlantPricesPage() {
     redirect("/login");
   }
 
-  const { plantItems, plantSizes } = splitCatalog();
-  const [data, { data: sheets }] = await Promise.all([
+  const [catalog, data, { data: sheets }] = await Promise.all([
+    liveCatalog(),
     loadPricesData(supabase),
     supabase
       .from("price_sheets")
@@ -35,6 +37,7 @@ export default async function PlantPricesPage() {
       .returns<PriceSheet[]>(),
   ]);
 
+  const { plantItems, plantSizes } = splitCatalog(catalog);
   const paths = (sheets ?? []).map((s) => s.file_path);
   if (paths.length > 0) {
     const { data: urls } = await supabase.storage
@@ -54,6 +57,8 @@ export default async function PlantPricesPage() {
   const cov = coverage(plantItems, Object.keys(data.plantPrices));
 
   return (
+    <>
+    <CatalogRefresh version={catalog.version} />
     <PricesScreen
       title="Plant Prices"
       subtitle="Every plant in your Verde Vision library, priced by size. Estimates use these numbers automatically."
@@ -87,5 +92,6 @@ export default async function PlantPricesPage() {
         </div>
       </section>
     </PricesScreen>
+    </>
   );
 }

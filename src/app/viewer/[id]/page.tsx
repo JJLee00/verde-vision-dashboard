@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -38,6 +39,7 @@ export default async function ViewerPage({
     );
   }
 
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

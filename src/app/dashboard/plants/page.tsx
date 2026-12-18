@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import catalog from "@/lib/catalog.json";
+import { liveCatalog } from "@/lib/terra-catalog";
+import { CatalogRefresh } from "../catalog-refresh";
 import type { CatalogPlant } from "@/lib/price-stats";
 import {
   toLibraryPlant,
@@ -25,7 +26,8 @@ export default async function PlantLibraryPage() {
     redirect("/login");
   }
 
-  const [data, { data: customRows, error: customError }] = await Promise.all([
+  const [catalog, data, { data: customRows, error: customError }] = await Promise.all([
+    liveCatalog(),
     loadPricesData(supabase),
     supabase
       .from("custom_plants")
@@ -60,6 +62,8 @@ export default async function PlantLibraryPage() {
   }
 
   return (
+    <>
+    <CatalogRefresh version={catalog.version} />
     <PlantLibrary
       plants={[
         ...toLibraryPlants(catalog.plants as CatalogPlant[]),
@@ -81,5 +85,6 @@ export default async function PlantLibraryPage() {
         customError && !customMissing ? customError.message : null
       }
     />
+    </>
   );
 }

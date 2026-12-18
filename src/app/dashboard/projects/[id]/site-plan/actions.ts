@@ -1,5 +1,6 @@
 "use server";
 
+import { prepareCatalog } from "@/lib/design-catalog";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/org";
@@ -38,6 +39,7 @@ const PLACED =
  * row-level-security error after tracing a whole yard.
  */
 async function editableProject(projectId: string) {
+  await prepareCatalog();
   const supabase = await createClient();
   const {
     data: { user },

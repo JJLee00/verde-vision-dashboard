@@ -45,13 +45,14 @@ const data = catalog as unknown as {
   plants: CatalogPlant[];
 };
 
-export const SIZE_ORDER: string[] = data.sizeOrder;
+export const SIZE_ORDER: string[] = [...data.sizeOrder];
 export const PLANTS: CatalogPlant[] = [...data.plants].sort((a, b) =>
   a.name.localeCompare(b.name)
 );
 
 /** Thumbnail path under public/, or null for a plant without a render. */
 export function thumbnailURL(plant: CatalogPlant): string | null {
+  if (plant.thumbnail?.startsWith("data:image/webp;")) return plant.thumbnail;
   return plant.thumbnail ? `/plants/${plant.thumbnail}.webp` : null;
 }
 
@@ -73,6 +74,19 @@ for (const plant of data.plants) {
 }
 
 const BY_KEY = new Map(data.plants.map((p) => [p.key, p]));
+
+export function addCatalogPlant(plant: CatalogPlant) {
+  if (BY_KEY.has(plant.key)) return false;
+  BY_KEY.set(plant.key,plant);
+  PLANTS.push(plant);
+  PLANTS.sort((a,b)=>a.name.localeCompare(b.name));
+  for (const {size,modelName} of plant.sizes) {
+    BY_MODEL.set(modelName,plant);
+    if (!SIZE_ORDER.includes(size)) SIZE_ORDER.splice(SIZE_ORDER.indexOf("Small"),0,size);
+  }
+  if (plant.matureModelName) BY_MODEL.set(plant.matureModelName,plant);
+  return true;
+}
 
 export function plantForModel(modelName: string): CatalogPlant | null {
   return BY_MODEL.get(modelName) ?? null;

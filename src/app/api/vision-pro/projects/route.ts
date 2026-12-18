@@ -1,3 +1,4 @@
+import { prepareCatalog } from "@/lib/design-catalog";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { readStored, type StoredBlueprint } from "@/lib/blueprint/stored";
@@ -93,6 +94,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "email is required" }, { status: 400 });
   }
 
+  await prepareCatalog();
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
