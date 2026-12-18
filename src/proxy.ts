@@ -60,13 +60,15 @@ export async function proxy(request: NextRequest) {
     !isViewerFixture
   ) {
     const url = request.nextUrl.clone();
+    if (url.pathname === "/dashboard/terra") url.search = "?studio=terra";
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
 
   if (user && isLoginPage) {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    url.pathname = url.searchParams.get("studio") === "terra" ? "/dashboard/terra" : "/dashboard";
+    url.searchParams.delete("studio");
     return NextResponse.redirect(url);
   }
 

@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 // a 40-row bid with Price, Labor and Amount side by side — and the 240px
 // menu beside it was space the bid needed. Its own top bar leads back to the
 // project.
-const FULL_SCREEN = [/^\/dashboard\/projects\/[^/]+\/estimate\/?$/];
+const FULL_SCREEN = [/^\/dashboard\/terra\/?$/, /^\/dashboard\/projects\/[^/]+\/estimate\/?$/];
 
 /** Renders the dashboard's menu and mobile header everywhere except those. */
 export function DashboardChrome({ children }: { children: React.ReactNode }) {

@@ -32,7 +32,8 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/dashboard");
+    const studio = new URLSearchParams(window.location.search).get("studio");
+    router.push(studio === "terra" ? "/dashboard/terra" : "/dashboard");
     router.refresh();
   }
 

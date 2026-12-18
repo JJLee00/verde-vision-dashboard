@@ -1,3 +1,4 @@
+import { canUseTerra } from "@/lib/terra-admin";
 import Link from "next/link";
 import { DashboardNav } from "./nav";
 import { SignOutButton } from "./sign-out-button";
@@ -39,9 +40,10 @@ function Brand({ stacked = false }: { stacked?: boolean }) {
   );
 }
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const terra = await canUseTerra();
   return (
     <div className="min-h-screen lg:flex">
       <DashboardChrome>
@@ -50,7 +52,7 @@ export default function DashboardLayout({
             <p className="mb-3 px-3.5 text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-faint">
               Menu
             </p>
-            <DashboardNav />
+            <DashboardNav terra={terra} />
           </div>
           <div className="border-t border-rule pt-3">
             <SignOutButton />
@@ -63,7 +65,7 @@ export default function DashboardLayout({
           </div>
           <div className="relative">
             <div className="overflow-x-auto px-3 py-2">
-              <DashboardNav horizontal />
+              <DashboardNav terra={terra} horizontal />
             </div>
             <div className="pointer-events-none absolute right-0 top-0 h-full w-8 bg-gradient-to-l from-paper to-transparent" />
           </div>
