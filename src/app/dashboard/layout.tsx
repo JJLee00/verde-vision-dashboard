@@ -56,14 +56,6 @@ function InternalTools({ horizontal = false }: { horizontal?: boolean }) {
         </svg>
         Terra
       </Link>
-      <Link href="/dashboard/terra/queue" prefetch={false}
-        className="flex items-center gap-3 whitespace-nowrap rounded-lg px-3.5 py-2.5 text-sm font-medium text-muted hover:bg-card-hover hover:text-ink">
-        <svg aria-hidden="true" className="h-[18px] w-[18px] text-accent" viewBox="0 0 24 24"
-          fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 21V9l9-6 9 6v12H3ZM8 21V9l4-6 4 6v12M3 10h18" />
-        </svg>
-        Greenhouse queue
-      </Link>
     </nav>
   );
 }
