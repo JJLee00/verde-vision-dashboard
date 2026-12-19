@@ -10,6 +10,8 @@ type Mesh = {
   symbol: PlanSymbol;
 };
 export type TerraPlant = {
+  revision?: number;
+  native?: boolean;
   plant: CatalogPlant;
   models: Record<string, Mesh>;
   image: string;

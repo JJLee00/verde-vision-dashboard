@@ -646,6 +646,13 @@ function appDims(field: "matureWidthFt" | "matureHeightFt"): Record<string, numb
   return out;
 }
 
+export function refreshPlantDimensions(models: string[], width: number | null, height: number | null) {
+  for (const name of models) {
+    if (width != null) APP_WIDTH_FT[name] = width;
+    if (height != null) APP_HEIGHT_FT[name] = height;
+  }
+}
+
 /** Meta for a model the catalog doesn't know yet (new scans land in the
  *  app before anyone updates this file). Draws a generic rosette at a
  *  modest size and shows the raw model name in the rail. */

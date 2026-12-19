@@ -46,3 +46,18 @@ assert(drawable("TestPlant"));
 const body=buildPlant({x:0,z:0,h:3,rw:2,rot:0,g:1,scale:1,id:"test",model:"TestPlant"});
 assert(body.verts.length && body.index.length && body.ops.length);
 console.log("PASS live plant, deduplication, prices, thumbnail, plan symbol and WebGL body");
+
+const revised = structuredClone(fixture);
+revised.revision=2;
+revised.plant.key=catalog.plants[0].key;
+revised.plant.matureWidthFt=12.345;
+const versionId=filename(revised.plant.key,2);
+global.fetch=async url=>String(url).includes('/object/list/')?
+ Response.json([filename(revised.plant.key),versionId,filename(plant.key)].map(name=>({name}))):Response.json(revised);
+const updated=await liveCatalog();
+assert.notEqual(updated.version,after.version);
+assert.equal(updated.plants.length,after.plants.length);
+assert.equal(updated.plants[0].matureWidthFt,12.345);
+registerTerra((await readImports()).entries);
+assert.equal(PLANTS.find(p=>p.key===revised.plant.key).matureWidthFt,12.345);
+console.log('PASS update overrides bundled sizes without duplicate rows');

@@ -76,9 +76,13 @@ for (const plant of data.plants) {
 const BY_KEY = new Map(data.plants.map((p) => [p.key, p]));
 
 export function addCatalogPlant(plant: CatalogPlant) {
-  if (BY_KEY.has(plant.key)) return false;
+  const existing = BY_KEY.get(plant.key);
+  if (existing) {
+    // Keep old model references usable in saved designs.
+    for (const [model,owner] of BY_MODEL) if (owner.key===plant.key) BY_MODEL.set(model,plant);
+    PLANTS[PLANTS.indexOf(existing)] = plant;
+  } else PLANTS.push(plant);
   BY_KEY.set(plant.key,plant);
-  PLANTS.push(plant);
   PLANTS.sort((a,b)=>a.name.localeCompare(b.name));
   for (const {size,modelName} of plant.sizes) {
     BY_MODEL.set(modelName,plant);
