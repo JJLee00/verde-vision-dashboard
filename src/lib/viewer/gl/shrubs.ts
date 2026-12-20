@@ -145,9 +145,33 @@ export function plantKey(p: GLPlant) {
   return `${p.model}|${p.id}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.scale}`;
 }
 
-export function buildPlant(p: GLPlant): Built {
+export function buildPlant(p: GLPlant, level = 0): Built {
   const b = new MeshBuilder();
   const { x, z, h, rw, rot, id } = p;
+  const packed = terraMeshes.get(p.model)?.detail?.[level-1];
+  if (packed) {
+    // Matches dashboard_mesh.pack. Emit into the shared GPU buffer directly,
+    // without retaining arrays of JS objects for every triangle.
+    const binary = atob(packed.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i=0; i<bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const faces = 4 + view.getUint32(0,true)*6;
+    const colors = faces + packed.count*6;
+    if (colors + packed.count*3 !== bytes.length) throw Error("Invalid Terra geometry");
+    for (let i=0; i<packed.count; i++) {
+      const c = colors+i*3;
+      const col: Rgba = [bytes[c],bytes[c+1],bytes[c+2],255];
+      for (let j=0; j<3; j++) {
+        const offset = 4 + view.getUint16(faces+i*6+j*2,true)*6;
+        b.tri.push(b.verts);
+        b.vert(view.getInt16(offset,true)/16384, view.getInt16(offset+2,true)/16384,
+          view.getInt16(offset+4,true)/16384, col, GOLD_8);
+      }
+    }
+    b.tris(0,true,false);
+    return b.finish();
+  }
   const imported = growTerra(p.model,x,z,h,rw,rot);
   if (imported) {
     const {points,faces} = imported;

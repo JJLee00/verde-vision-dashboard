@@ -9,6 +9,7 @@ import { colors, paving, pavingFor, stoneFor } from "../../pool/stone";
 // LivingBlueprint) and the same growers: flat colours as each grower lit
 // them, lines as wide as the canvas's in CSS pixels, in the canvas's order.
 
+import { choosePlantDetail, detailRevision, requestDetail, terraMeshes } from "../../terra-models";
 import { buildPlant, plantKey, type GLPlant } from "./shrubs";
 import { buildYard, yardFrame, yardKey, SAND, GRID, type GLYard, type YardShapes, type YardStep } from "./yard";
 import { BSTRIDE, ESTRIDE, FSTRIDE, KSTRIDE, LSTRIDE, MeshBuilder, SSTRIDE, VSTRIDE, INK_STEP, type Built, type Cam, type Frame, type Op } from "./mesh";
@@ -84,6 +85,8 @@ vec2 scr(vec3 p) {
 // leaf and uInkF round a flower.
 const FILL_VS = `#version 300 es
 uniform mat4 uM;
+uniform vec4 uPlantXZ;
+uniform float uPlantHeight;
 uniform vec2 uView;
 uniform vec3 uEye;
 uniform vec3 uFw;
@@ -116,7 +119,12 @@ void main() {
   }
   // The yard does not use local plant coordinates or the selection colour.
   vStone = uYard && abs(aG.a-1.0/255.0)<0.0001 ? aAt : vec3(0.0);
-  vec4 c = uM * vec4(aP, 1.0);
+  vec3 pos = aP;
+  if (uPlantHeight > 0.0) {
+    pos.xz = uPlantXZ.xy + mat2(uPlantXZ.z, -uPlantXZ.w, uPlantXZ.w, uPlantXZ.z) * aP.xz;
+    pos.y *= uPlantHeight;
+  }
+  vec4 c = uM * vec4(pos, 1.0);
   // Its depth as the rasterizer would have it: taken straight, so a face
   // in paint order lies at one depth to the bit, and what's drawn on it
   // clears it by its offset alone.
@@ -1133,7 +1141,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
     return {texture,key,started:false};
   });
   gl.activeTexture(gl.TEXTURE0);
-  const fill = program(FILL_VS, STONE_FS, [...samplers,"uYard","uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA", "uInk", "uInkL", "uInkF"]);
+  const fill = program(FILL_VS, STONE_FS, [...samplers,"uPlantXZ","uPlantHeight","uYard","uM", "uView", "uEye", "uFw", "uCull", "uGold", "uLine", "uLocal", "uLJ", "uBias", "uFlat", "uA", "uInk", "uInkL", "uInkF"]);
   const stroke = program(STROKE_VS, STROKE_FS, [
     "uM",
     "uView",
@@ -1875,24 +1883,42 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
         const past = (v: number, edge: number) => (v * focal - edge * Z) / Math.hypot(focal, edge) > R;
         return past(X, W - mx) || past(-X, mx) || past(Y, my) || past(-Y, H - my);
       };
-      const order = list
-        .map((p) => {
-          const k = plantKey(p);
-          const m = plants.get(k);
-          if (m) m.used = true;
-          return { p, k, d: depth(p.x, p.z), out: outside(p) };
-        })
-        .sort((a, b) => b.d - a.d);
+      const order = list.map(p => {
+        const d = depth(p.x, p.z), out = outside(p);
+        const mesh = terraMeshes.get(p.model);
+        const pixels = focal * Math.max(p.h, p.rw*2) * (p.up ?? 1) / Math.max(1, d);
+        return { p, d, out, detail: mesh ? {mesh, pixels, picked:p.picked, level:0} : null, k:"" };
+      }).sort((a,b) => b.d-a.d);
+      const candidates = order.flatMap(({detail,out,p}) => detail && !out && alphaOf(p)>0 ? [detail] : []);
+      choosePlantDetail(candidates);
+      for (const item of candidates) {
+        if (item.picked || item.pixels >= 36) requestDetail(item.mesh);
+      }
+      const visibleModels = new Set<string>();
+      for (const item of order) {
+        const {p, detail} = item;
+        if (detail) {
+          item.k = "terra:" + p.model + ":" + (detail.mesh.detailKey ?? "") + ":" + detail.level;
+          if (!item.out) visibleModels.add(p.model);
+        } else item.k = plantKey(p);
+        const cached = plants.get(item.k);
+        if (cached) cached.used = true;
+      }
+      // Keep alternate levels warm between shadow and camera passes.
+      for (const [key,card] of plants) {
+        if (key.startsWith("terra:")) card.used = visibleModels.has(key.split(":")[1]);
+      }
       if (order.some(({ p }) => alphaOf(p) > 0)) {
         // Each tree's lobes far first, as the canvas sorts them, and the
         // ebony's in bands, a tone at a time: laid out for every tree, then
         // sent to the card at once.
         let lobeN = 0;
-        for (const { p, k, out } of order) {
+        for (const { p, k, out, detail } of order) {
+          if (out && detail) continue;
           if (!(alphaOf(p) > 0)) continue;
           let m = plants.get(k);
           if (!m) {
-            m = upload(buildPlant(p));
+            m = upload(detail ? buildPlant({...p,x:0,z:0,rw:1,h:1,rot:0},detail.level) : buildPlant(p));
             plants.set(k, m);
           }
           m.used = true;
@@ -1948,7 +1974,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
           gl.bufferData(gl.ARRAY_BUFFER, lobeBytes.subarray(0, lobeN * LSTRIDE), gl.DYNAMIC_DRAW);
         }
 
-        for (const { k, p, d, out } of order) {
+        for (const { k, p, d, out, detail } of order) {
           const pa = alphaOf(p);
           const grown = p.up ?? 1;
           if (!(pa > 0) || grown < 0.01 || out) continue;
@@ -1989,6 +2015,10 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
             if (op.kind === "tris") {
               if (op.picked && !p.picked) return;
               bind(fill);
+              if (detail) {
+                gl.uniform4f(fill.u.uPlantXZ,p.x,p.z,p.rw*Math.cos(p.rot),p.rw*Math.sin(p.rot));
+                gl.uniform1f(fill.u.uPlantHeight,p.h);
+              }
               gl.bindVertexArray(card.vao);
               gl.uniform1f(fill.u.uCull, op.cull === 2 ? 2 : op.cull ? 1 : 0);
               gl.uniform1f(fill.u.uGold, (op.pickedGold ? p.picked : p.gold) ? 1 : 0);
@@ -2004,6 +2034,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
                 gl.enable(gl.POLYGON_OFFSET_FILL);
               }
               gl.drawElements(gl.TRIANGLES, op.count, pit, op.first * pib);
+              if (detail) gl.uniform1f(fill.u.uPlantHeight,0);
               gl.disable(gl.POLYGON_OFFSET_FILL);
               gl.depthMask(false);
             } else if (op.kind === "lines") {
@@ -2194,7 +2225,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       gl.bindVertexArray(null);
       return true;
     },
-    get materialRevision() { return materialRevision; },
+    get materialRevision() { return materialRevision + detailRevision; },
     dispose() {
       disposed=true;
       for (const map of textures) gl.deleteTexture(map.texture);

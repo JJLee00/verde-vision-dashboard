@@ -1803,7 +1803,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       if (!stage?.yard && source) mid = [source.center[0], source.center[1]];
       const v = [view.eye, view.rt, view.up, view.focal, view.mid, W, H, bodyA].join();
       stage?.riseTo(risen);
-      const body = `${risen}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.up ?? 1}`).join();
+      const body = `${risen}#${host.layer.materialRevision}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.up ?? 1}`).join();
       const seen = plants.map((p) => `${+p.gold}${+p.picked}${p.lw}`).join() + JSON.stringify(yard === now?.yard ? "" : [yard.boundary, yard.removals]);
       const changed = { view: v !== viewKey, body: body !== bodyKey, seen: seen !== seenKey || yard !== now?.yard };
       now = { view, yard, plants, bodyA };

@@ -21,7 +21,8 @@ export async function POST(request: Request) {
   const bytes = Buffer.from(await request.arrayBuffer());
   if (bytes.length > 4000000) return new Response(null,{status:413});
   if (!verify(null,bytes,studio,Buffer.from(signature,"base64"))) return new Response(null,{status:403});
-  const {plant,models,image,revision=1,native}: TerraPlant = JSON.parse(bytes.toString());
+  const entry: TerraPlant = JSON.parse(bytes.toString());
+  const {plant,models,image,revision=1,native} = entry;
   const names = new Set([...plant.sizes.map(s=>s.modelName),plant.matureModelName]);
   if (!Number.isSafeInteger(revision) || revision < 1 || !plant.key || !plant.name ||
       !plant.sizes.length || !image.startsWith("UklGR")) return new Response(null,{status:422});
@@ -45,12 +46,26 @@ export async function POST(request: Request) {
   const store = storage.from(bucket);
   const id = filename(plant.key,revision);
   const digest = sha(bytes);
-  const {error} = await store.upload(id,bytes,{contentType:"application/json",upsert:false});
-  if (error) {
-    // A lost acknowledgement can be retried, but never replace an existing revision.
-    const result = await store.download(id);
+  async function put(path: string, payload: Buffer) {
+    const {error} = await store.upload(path,payload,{contentType:"application/json",upsert:false});
+    if (!error) return true;
+    // A lost acknowledgement is safe to retry. Never overwrite another revision.
+    const result = await store.download(path);
     if (result.error) throw error;
-    if (sha(Buffer.from(await result.data.arrayBuffer())) !== digest) return new Response(null,{status:409});
+    return payload.equals(Buffer.from(await result.data.arrayBuffer()));
   }
+
+  // Store detail before committing the catalog. The lightweight record is
+  // enough for prices, plans and distant plants. Old uploads remain byte exact.
+  let split = false;
+  for (const mesh of Object.values(models)) {
+    if (!mesh.detail) continue;
+    const payload = Buffer.from(JSON.stringify(mesh.detail));
+    mesh.detailKey = sha(payload);
+    if (!await put("detail/" + mesh.detailKey + ".json",payload)) return new Response(null,{status:409});
+    delete mesh.detail;
+    split = true;
+  }
+  if (!await put(id,split ? Buffer.from(JSON.stringify(entry)) : bytes)) return new Response(null,{status:409});
   return Response.json({digest});
 }

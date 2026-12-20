@@ -61,3 +61,26 @@ assert.equal(updated.plants[0].matureWidthFt,12.345);
 registerTerra((await readImports()).entries);
 assert.equal(PLANTS.find(p=>p.key===revised.plant.key).matureWidthFt,12.345);
 console.log('PASS update overrides bundled sizes without duplicate rows');
+
+const {choosePlantDetail,requestDetail}=await jiti.import("../src/lib/terra-models.ts");
+const mesh={...fixture.models.TestPlant,detailKey:"abc"};
+const detail=[{count:4500},{count:16000}];
+let downloads=0;
+global.fetch=async ()=>{
+ downloads++;
+ return Response.json(detail);
+};
+for(let i=0;i<1000;i++)requestDetail(mesh);
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(downloads,1);
+assert.deepEqual(mesh.detail,detail);
+const copies=Array.from({length:1000},(_,i)=>({mesh,pixels:150,picked:i===999,level:0}));
+const selected=copies.at(-1);
+choosePlantDetail(copies);
+assert.equal(selected.level,2);
+assert(copies.some(p=>p.level===0));
+assert(copies.reduce((n,p)=>n+(p.level?detail[p.level-1].count-1:0),0)<=320000);
+const distant=[{mesh,pixels:20,level:0},{mesh,pixels:65,level:0}];
+choosePlantDetail(distant);
+assert.deepEqual(distant.map(p=>p.level),[1,0]);
+console.log("PASS shared request, selection priority, distance and detail budget across 1,000 copies");
