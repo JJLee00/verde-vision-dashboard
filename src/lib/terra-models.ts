@@ -20,7 +20,7 @@ export type TerraPlant = {
   image: string;
 };
 
-export const terraMeshes = new Map<string, Mesh>();
+export const terraMeshes = new Map<string, Mesh & { renderName: string }>();
 
 export function growTerra(model: string, x: number, z: number, h: number, r: number, rot: number) {
   const mesh = terraMeshes.get(model);

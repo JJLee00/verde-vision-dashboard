@@ -1898,8 +1898,8 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       for (const item of order) {
         const {p, detail} = item;
         if (detail) {
-          item.k = "terra:" + p.model + ":" + (detail.mesh.detailKey ?? "") + ":" + detail.level;
-          if (!item.out) visibleModels.add(p.model);
+          item.k = "terra:" + detail.mesh.renderName + ":" + (detail.mesh.detailKey ?? "") + ":" + detail.level;
+          if (!item.out) visibleModels.add(detail.mesh.renderName);
         } else item.k = plantKey(p);
         const cached = plants.get(item.k);
         if (cached) cached.used = true;

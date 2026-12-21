@@ -47,6 +47,26 @@ const body=buildPlant({x:0,z:0,h:3,rw:2,rot:0,g:1,scale:1,id:"test",model:"TestP
 assert(body.verts.length && body.index.length && body.ops.length);
 console.log("PASS live plant, deduplication, prices, thumbnail, plan symbol and WebGL body");
 
+const {terraMeshes,growTerra}=await jiti.import("../src/lib/terra-models.ts");
+const multi=structuredClone(fixture);
+multi.plant.key="multi-size";
+multi.plant.sizes=[{...plant.sizes[0],size:"5g",modelName:"YoungPlant"}];
+multi.plant.matureModelName="FullPlant";
+multi.models={YoungPlant:multi.models.TestPlant,FullPlant:structuredClone(multi.models.TestPlant)};
+multi.models.FullPlant.vertices[1]=[0,0,1];
+multi.models.FullPlant.detailKey="mature";
+registerTerra([multi]);
+const placement={x:0,z:0,h:3,rw:2,rot:0,g:1,scale:1,id:"test"};
+assert.deepEqual(growTerra("YoungPlant",0,0,3,2,0).points[1],[0,0,2]);
+assert.deepEqual(buildPlant({...placement,model:"YoungPlant"}),buildPlant({...placement,model:"FullPlant"}));
+assert.equal(terraMeshes.get("YoungPlant"),terraMeshes.get("FullPlant"));
+assert.equal(terraMeshes.get("YoungPlant").detailKey,"mature");
+assert.equal(terraMeshes.get("YoungPlant").renderName,"FullPlant");
+assert.deepEqual(plantForModel("YoungPlant").sizes,multi.plant.sizes);
+registerTerra([{...multi,revision:2,plant:{...multi.plant,matureModelName:"YoungPlant"}}]);
+assert.deepEqual(growTerra("YoungPlant",0,0,3,2,0).points[1],[2,0,0]);
+console.log("PASS mature geometry and shared detail across sizes, retained purchase data and reassignment");
+
 const revised = structuredClone(fixture);
 revised.revision=2;
 revised.plant.key=catalog.plants[0].key;

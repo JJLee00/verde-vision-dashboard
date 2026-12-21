@@ -13,8 +13,12 @@ export function registerTerra(entries: TerraPlant[]) {
     if (!addCatalogPlant({...plant,thumbnail:"data:image/webp;base64,"+image} as CatalogPlant)) continue;
     const names = [...plant.sizes.map(s=>s.modelName),plant.matureModelName].filter((n): n is string=>!!n);
     refreshPlantDimensions(names,plant.matureWidthFt,plant.matureHeightFt);
+    // A design shows mature growth. Keep the purchased model ID for
+    // pricing, editing and export, but share one 3D body across pot sizes.
+    const mature = plant.matureModelName;
+    const body = mature && models[mature] ? {...models[mature], renderName:mature} : null;
     for (const [name,mesh] of Object.entries(models)) {
-      terraMeshes.set(name,mesh);
+      terraMeshes.set(name,body ?? {...mesh, renderName:name});
       CATALOG[name] = mesh.meta;
       SYMBOLS[name] = mesh.symbol;
     }
