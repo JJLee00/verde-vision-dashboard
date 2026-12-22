@@ -1,6 +1,7 @@
 "use client";
 
 import "./looks.css";
+import { NightButton } from "@/lib/viewer/NightButton";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import dynamic from "next/dynamic";
@@ -344,7 +345,9 @@ export function SitePlanBuilder({
   // the sheet showed and tilts down; back in 2D, it tilts up and fades,
   // and the sheet is under it on the same spot.
   const cam3d = useRef<CameraHandle>(null);
-  const [look, setLook] = useLook();
+  const [dayLook, setLook] = useLook();
+  const [night,setNight]=useState(false);
+  const look=night?"light":dayLook;
   // The browser can draw the lit view, so the themes: told once 3D is up.
   const [themed, setThemed] = useState(false);
   // What the bar is drawn in: the plan's is always the plain one.
@@ -1182,7 +1185,7 @@ export function SitePlanBuilder({
   // There's no Blueprint in 3D: that's back in 2D. Its theme's there instead,
   // where the browser can draw one; and the bar that's on its way out as the
   // panels go is left as it was.
-  const theme = themed && <LookPicker look={look} onLook={setLook} inBar={!floating} />;
+  const theme = themed && !night && <LookPicker look={look} onLook={setLook} inBar={!floating} />;
   const flat = layer !== "design" || view !== "3d" || (themed ? open : !in3d);
   const whereabouts =
     framing && empty ? (
@@ -1318,6 +1321,7 @@ export function SitePlanBuilder({
     <div
       className={`${lettering.variable} vv-page fixed inset-0 z-[60] flex flex-col bg-paper text-ink`}
       data-look={pageLook === "light" ? undefined : pageLook}
+      data-night={night && themed && view==="3d" || undefined}
       data-floating={floating || undefined}
       style={layer === "site" ? BLUEPRINT_INK : centred ? ({ ...marks, "--past": `${beyond.right}px` } as React.CSSProperties) : marks}
     >
@@ -1446,6 +1450,9 @@ export function SitePlanBuilder({
                 </button>
               ))}
             </div>
+            {view==="3d" && themed && <div className="ml-2">
+              <NightButton night={night} toggle={()=>setNight(!night)} />
+            </div>}
             {view === "3d" && !in3d && slow3d && (
               <p role="status" className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-card/95 px-3 py-1 text-xs text-muted shadow">
                 Getting the 3D view ready…
@@ -1691,6 +1698,7 @@ export function SitePlanBuilder({
                 showPrices={false}
                 embed
                 interactive
+                night={night}
                 look={look}
                 beyond={spread ?? undefined}
                 shift={[aside, 72]}

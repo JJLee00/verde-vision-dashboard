@@ -2,6 +2,8 @@
 // and one bounce off whatever the sun hits. `M` in mesh.ts numbers the
 // materials.
 
+import { LAMPS } from "./night";
+import { SKY } from "./sky";
 import { DESERT_PLANT } from "./desert-plant";
 import { PENCIL_PLANT } from "./pencil-plant";
 import { RISE_GLSL } from "./rise";
@@ -121,7 +123,7 @@ void main(){
 }`;
 
 /** `photos` is how many paving photos there are. */
-export const mainFS = (photos: number) => HEAD + MASK + SHADOW + `
+export const mainFS = (photos: number) => HEAD + MASK + SHADOW + LAMPS + `
 in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid; uniform float uClip,uGround;
 uniform sampler2DArray uPhoto; uniform vec4 uPh[${photos}];
@@ -209,13 +211,18 @@ void main(){
     c=A*(uSunC*s*(.54+ca*.70)*max(0.,dot(n,Lw))*.62+E*.9)*T+vec3(.012,.13,.20)*(1.-T)*(.35+s*.75);
   }
   if(vM==14){ vec3 R=reflect(-V,N); c=A*A*.55+sky(normalize(vec3(R.x,abs(R.y)*.6+.05,R.z)))*(.10+.55*fr); }
+  if(uNight>0.){
+    vec3 moon=(A*.72+vec3(.06))*vec3(.043,.088,.205)*(.56+.44*s);
+    vec3 lamps=lamplight(vP,leaf?vec3(0.):n);
+    c=mix(c,moon+(A+.065)*lamps*.82,uNight);
+  }
   o=vec4(c*fade,fade);
 }`;
 
 export const WATER_VS = HEAD + `layout(location=0) in vec3 aP; layout(location=2) in vec4 aC; layout(location=3) in vec2 aA;
 uniform mat4 uVP; uniform float uDrop; out vec3 vP,vC; out vec2 vA;
 void main(){ vP=aP-vec3(0.,uDrop,0.); vC=aC.rgb; vA=aA; gl_Position=uVP*vec4(vP,1.); }`;
-export const WATER_FS = HEAD + MASK + SHADOW + `in vec3 vP,vC; in vec2 vA;
+export const WATER_FS = HEAD + MASK + SHADOW + `uniform float uNight;in vec3 vP,vC; in vec2 vA;
 uniform vec3 uEye; uniform vec2 uMid,uRes,uFoc; uniform float uRefl; uniform sampler2D uUnder,uMir; out vec4 o;
 float ht(vec2 p){ vec2 q=p+vec2(vn(vec3(p*1.3,3.)),vn(vec3(p*1.3,8.)))*.5; return sin(q.x*7.+q.y*11.)*.10+sin(q.x*-9.+q.y*15.+1.)*.07+sin(q.x*17.+q.y*6.+2.)*.045+sin(q.x*23.-q.y*27.)*.018; }
 /** 1 out in the water, falling to 0 at its edge, so what the ripples bend
@@ -227,9 +234,10 @@ void main(){
   vec3 n=normalize(vec3((h-ht(w+vec2(e,0)))/e*.022,1.,(h-ht(w+vec2(0,e)))/e*.022)),V=normalize(d);
   vec2 uv=gl_FragCoord.xy/uRes,k=uFoc/length(d);
   vec3 und=texture(uUnder,uv+n.xz*.62*mid*k).rgb; float F=.03+.97*pow(1.-max(0.,dot(n,V)),4.2); vec3 R=reflect(-V,n),rf=sky(normalize(vec3(R.x,abs(R.y)+.02,R.z)));
+  rf*=mix(vec3(1.),vec3(.04,.09,.21),uNight);
   if(uRefl>.5&&!own){ vec4 m=texture(uMir,uv+n.xz*vec2(1.2,1.7)*mid*k); rf=rf*(1.-m.a)+m.rgb; }
   float s=sunAt(vP+vec3(0.,.03,0.),0.); vec3 Hh=normalize(uSun+V); float g=pow(max(0.,dot(n,Hh)),420.)*26.;
-  o=vec4(mix(und,rf,clamp(F*1.25,0.,.85))+uSunC*s*g,1.);
+  o=vec4(mix(und,rf,clamp(F*1.25,0.,.85))+uSunC*s*g*(1.-.99*uNight),1.);
 }`;
 /** Water running down a spillway: thin, white where it breaks. */
 export const FALL_FS = HEAD + SHADOW + `in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid; uniform float uFlow; out vec4 o;
@@ -271,7 +279,7 @@ float aloud(vec2 u){
  *  their own colours, and `uMix` of it over today's drawing. */
 export const OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}
+in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}${SKY}
 // A picture with fewer pixels than the screen, its edges drawn up again:
 // never past its neighbours, so nothing rings.
 vec4 crisp(sampler2D s){
@@ -293,11 +301,13 @@ void main(){
   vec4 t=crisp(uT)/uK,pl=crisp(uP)/uK; float d=length((vU-.5)*vec2(uAsp,1.));
   vec3 paper=mix(vec3(.945,.872,.760),vec3(.838,.752,.684),smoothstep(.15,1.05,length((vU-vec2(.38,.62))*vec2(uAsp*.8,1.))));
   float gr=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5;
-  vec3 c=(t.rgb/max(t.a,1e-3)+texture(uB,vU).rgb*.16)*1.30,x=agx(c);
+  vec3 c=(t.rgb/max(t.a,1e-3)+texture(uB,vU).rgb*.16*(1.-uDusk))*1.30,x=agx(c);
   x=pow(x,vec3(1.36)); float l=lum(x); x=agxo(l+(x-l)*1.30);
   // shade leans violet, light leans gold
   l=lum(x); x+=vec3(.014,-.004,.040)*(1.-smoothstep(.05,.55,l)); x*=mix(vec3(1.),vec3(1.025,1.0,.955),smoothstep(.45,.95,l));
-  float k=aloud(vU); x=mix(paper,x,clamp(t.a,0.,1.)*k)*(1.-pl.a*k)+pl.rgb*k; x*=1.-.20*smoothstep(.55,1.15,d);
+  float k=aloud(vU);
+  if(uDusk>0. && t.a*k<.9999)paper=mix(paper,firmament(vU)*(.56+.44*k),uDusk);
+  x=mix(paper,x,clamp(t.a,0.,1.)*k)*(1.-pl.a*k)+pl.rgb*k; x*=1.-.20*smoothstep(.55,1.15,d);
   if(uMix<1.) x=mix(texture(uPlain,vU).rgb,x,uMix);
   o=vec4(x+gr/190.,1.);
 }`;
@@ -306,7 +316,7 @@ void main(){
  *  past the house and the walls, warm in the light and cool in the shade.
  *  Nothing else about a plant changes. uJob: 0 as painted, 1 lit, 2 casting
  *  a shadow. */
-export const PLANT_LIGHT = `
+export const PLANT_LIGHT = LAMPS + `
 uniform highp mat4 uToYard; uniform highp mat4 uSunM; uniform highp vec4 uPic; uniform highp vec2 uWallK;
 uniform highp vec3 uLit; uniform highp vec3 uDim; uniform highp sampler2D uWalls; uniform highp float uJob,uEnd;
 ${PENCIL_PLANT}${DESERT_PLANT}
@@ -324,5 +334,13 @@ void main(){
   }
   if(uEnd>1.5){ o.rgb=flatly(o.rgb/o.a,v); o.a=firm(o.a); o.rgb*=o.a; }
   else if(uEnd>.5) o.rgb=pencilled(o.rgb/o.a,q.xyz/q.w+uPenO,uPenM/abs(q.w),v)*o.a;
-  else o.rgb*=mix(uDim,uLit,v);
+  else {
+    highp vec3 day=o.rgb*mix(uDim,uLit,v);
+    if(uNight>0.){
+      highp vec3 lamps=lamplight(q.xyz/q.w,vec3(0.));
+      highp vec3 moon=o.rgb*vec3(.29,.40,.59)*(.78+.22*v)+vec3(.013,.026,.057)*o.a;
+      day=mix(day,moon+(o.rgb+.08*o.a)*lamps*.87,uNight);
+    }
+    o.rgb=day;
+  }
 }`;

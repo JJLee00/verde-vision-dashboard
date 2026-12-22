@@ -5,6 +5,7 @@
 // colouring: how much sun reaches that spot.
 
 import { createGLLayer, type GLPart, type GLPlant, type GLView, type GLYard, type Sized } from "../gl/layer";
+import { bindLights, type Lighting } from "./night";
 import { PLANT_LIGHT } from "./shaders";
 
 /** How a run of it is drawn. */
@@ -22,6 +23,7 @@ export type Run = {
   /** For job 1: the light on it. */
   light?: {
     /** The screen back to the yard, and the yard to the sun's map. */
+    lighting: Lighting;
     toYard: Float32Array;
     sun: Float32Array;
     walls: WebGLTexture;
@@ -42,7 +44,7 @@ export type Run = {
 
 const WALLS = 14;
 const GRAIN = 15;
-const NAMES = ["uToYard", "uSunM", "uPic", "uWallK", "uLit", "uDim", "uWalls", "uJob", "uNz", "uEnd", "uPen", "uPenM", "uPenO"] as const;
+const NAMES = ["uNight","uCount","uLamps","uBounds","uToYard", "uSunM", "uPic", "uWallK", "uLit", "uDim", "uWalls", "uJob", "uNz", "uEnd", "uPen", "uPenM", "uPenO"] as const;
 
 export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
   const raw: Record<string, unknown> = {};
@@ -149,6 +151,7 @@ export function createHost(gl: WebGL2RenderingContext, cv: HTMLCanvasElement) {
         gl.uniform1f(u.uJob, r.job);
         if (!r.light) continue;
         const l = r.light;
+        bindLights(gl,u,l.lighting);
         gl.uniformMatrix4fv(u.uToYard, false, l.toYard);
         gl.uniformMatrix4fv(u.uSunM, false, l.sun);
         gl.uniform4f(u.uPic, 1 / l.w, 1 / l.h, 0, l.frame);

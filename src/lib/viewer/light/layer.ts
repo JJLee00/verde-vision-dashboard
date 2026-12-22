@@ -16,6 +16,8 @@
 // sent another when it has finished the last (`busy`), it's timed on each,
 // and one that takes too long is given less to do (`EASE`).
 
+import { skyClock } from "./sky";
+import { bindLights, lightsFor } from "./night";
 import type { HouseLooks } from "@/lib/house/look";
 import { createGLLayer, type GLLayer, type GLPlant, type GLView, type GLYard } from "../gl/layer";
 import { createHost, type Run } from "./host";
@@ -69,7 +71,7 @@ export type Quiet = { box: [x0: number, y0: number, x1: number, y1: number]; k: 
 
 export type LightLayer = GLLayer & {
   /** Which look it has. Another one is got ready first, then shown. */
-  look(l: ViewLook): void;
+  look(l: ViewLook, night:boolean): void;
   /** Where words stand on the view, in its CSS pixels: the yard fades out
    *  there, `k` of the way. At most four. */
   quiet(boxes: Quiet[]): void;
@@ -413,6 +415,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let H = 0;
   let ease = Math.max(small || SMALL.test(gpu) ? 2 : 0, keptEase(gpu));
   let lite = EASE[ease].lite;
+  const sky=skyClock();
+  let meteor=false;
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  let lighting = lightsFor([], [0, 0], [0, 0]);
+  let targetNight = 0, lastSky = 0, lastChange = 0;
   let now: { view: GLView; yard: GLYard; plants: GLPlant[]; bodyA: number } | null = null;
   let turned: GLPlant[] = [];
   let viewKey = "";
@@ -1130,6 +1137,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.depthMask(false);
       }
       gl.useProgram(main.p);
+      bindLights(gl,u,lighting);
       gl.uniformMatrix4fv(u.uVP, false, vp);
       if (u.uPx) gl.uniform1f(u.uPx, px);
       if (u.uAlong) gl.uniform2fv(u.uAlong, base.along);
@@ -1247,6 +1255,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gl.uniform2f(u.uRes, T.w, T.h);
         gl.uniform2fv(u.uFoc, c.foc);
         gl.uniform1f(u.uDrop, drop());
+        if(u.uNight)gl.uniform1f(u.uNight,lighting.mix);
         gl.uniform1f(u.uRefl, mirror ? 1 : 0);
         bind(P.water, "uUnder", 0, T.two);
         shadowOf(P.water, 8, 1);
@@ -1281,7 +1290,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const { view, yard: marks, bodyA } = now!;
       const s = T.w / view.W;
       const light: NonNullable<Run["light"]> = {
-        toYard: inverse(c.vp), sun: svp, walls: tW, w: T.w, h: T.h, frame: k % 64,
+        lighting, toYard: inverse(c.vp), sun: svp, walls: tW, w: T.w, h: T.h, frame: k % 64,
         soft: 0.098 / (2 * RAD), margin: Math.max(0.08, ((2 * RAD) / WH) * 2) / DEP, lit: LIT, dim: DIM,
         ending: own ? { kind: own.ending, px, per: 1 / (c.foc[1] * T.h), mid: uMid(), noise: nz } : undefined,
       };
@@ -1321,24 +1330,27 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.disable(gl.BLEND);
       const own = styled();
       if (own) return showStyled(own.progs, T, t, p, k, amount);
-      gl.viewport(0, 0, T.bw, T.bh);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb1);
-      gl.useProgram(P.down.p);
-      bind(P.down, "uT", 0, t);
-      gl.uniform2f(P.down.u.uPx, 1 / T.w, 1 / T.h);
-      gl.uniform1f(P.down.u.uK, k);
-      gl.uniform1f(P.down.u.uCut, 1.1);
-      quad();
-      gl.useProgram(P.blur.p);
-      for (let i = 0; i < 2; i++) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb2);
-        bind(P.blur, "uT", 0, T.b1);
-        gl.uniform2f(P.blur.u.uPx, (1 + i * 2) / T.bw, 0);
-        quad();
+      // Full night has no solar bloom. Reuse the accumulated scene for sky-only frames.
+      if (lighting.mix < 1) {
+        gl.viewport(0, 0, T.bw, T.bh);
         gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb1);
-        bind(P.blur, "uT", 0, T.b2);
-        gl.uniform2f(P.blur.u.uPx, 0, (1 + i * 2) / T.bh);
+        gl.useProgram(P.down.p);
+        bind(P.down, "uT", 0, t);
+        gl.uniform2f(P.down.u.uPx, 1 / T.w, 1 / T.h);
+        gl.uniform1f(P.down.u.uK, k);
+        gl.uniform1f(P.down.u.uCut, 1.1);
         quad();
+        gl.useProgram(P.blur.p);
+        for (let i = 0; i < 2; i++) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb2);
+          bind(P.blur, "uT", 0, T.b1);
+          gl.uniform2f(P.blur.u.uPx, (1 + i * 2) / T.bw, 0);
+          quad();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, T.fb1);
+          bind(P.blur, "uT", 0, T.b2);
+          gl.uniform2f(P.blur.u.uPx, 0, (1 + i * 2) / T.bh);
+          quad();
+        }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, W, H);
@@ -1351,6 +1363,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1f(P.out.u.uAsp, W / H);
       gl.uniform1f(P.out.u.uMix, amount);
       hush(P.out.u);
+      meteor=!!sky(gl,P.out.u,now!.view,lighting.mix,reduced.matches);
+      lastSky=performance.now();
       gl.uniform3f(P.out.u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
       quad();
     };
@@ -1759,7 +1773,10 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   /** The fewest layers that are worth showing. */
   const HOLD = 5;
   return {
-    look(l) {
+    look(l, night) {
+      const next=night?1:0;
+      if(next!==targetNight){targetNight=next;lastChange=performance.now();}
+
       if (l === look) return;
       look = l;
       if (l !== shown && isReady(l)) putUp();
@@ -1803,10 +1820,15 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       if (!stage?.yard && source) mid = [source.center[0], source.center[1]];
       const v = [view.eye, view.rt, view.up, view.focal, view.mid, W, H, bodyA].join();
       stage?.riseTo(risen);
-      const body = `${risen}#${host.layer.materialRevision}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.up ?? 1}`).join();
+      const body = `${risen}#${host.layer.materialRevision}#` + plants.map((p) => `${p.id}|${p.model}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.tilt ?? ""}|${p.g}|${p.up ?? 1}`).join();
       const seen = plants.map((p) => `${+p.gold}${+p.picked}${p.lw}`).join() + JSON.stringify(yard === now?.yard ? "" : [yard.boundary, yard.removals]);
       const changed = { view: v !== viewKey, body: body !== bodyKey, seen: seen !== seenKey || yard !== now?.yard };
       now = { view, yard, plants, bodyA };
+      if (changed.body || dirty || (changed.view && lighting.count === lighting.lamps.length / 4)) {
+        const mix=lighting.mix;
+        lighting=lightsFor(plants,mid,view.eye);
+        lighting.mix=mix;
+      }
       turned = turnPlants(plants);
       [viewKey, bodyKey, seenKey] = [v, body, seen];
       const due = dirty;
@@ -1845,6 +1867,14 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         picture();
         return true;
       }
+      if(lighting.mix!==targetNight && stage && !dirty && amount()>=1 && !awaited()){
+        const time=performance.now();
+        const step=reduced.matches?1:Math.min(1,(time-lastChange)/560);
+        lastChange=time;
+        lighting.mix=targetNight?Math.min(1,lighting.mix+step):Math.max(0,lighting.mix-step);
+        n=0;
+        return picture();
+      }
       const resting = stage && !dirty && !stale && amount() >= 1 && stage.baked() && n >= stage.layers();
       if (resting && awaited()) {
         // At rest, with another look on its way: this picture's kept as it
@@ -1852,7 +1882,9 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gettingReady();
         return true;
       }
-      if (resting && hushed.due) {
+      const animate = lighting.mix > 0 && !reduced.matches && !document.hidden &&
+        performance.now() - lastSky >= (meteor ? 15 : 80);
+      if (resting && (hushed.due || animate)) {
         // The same picture, with more or less of it under the words.
         stage!.showFull(1);
         send("work");

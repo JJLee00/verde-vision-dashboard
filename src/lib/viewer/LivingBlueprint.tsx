@@ -67,6 +67,7 @@ import { trunkLimbs, trunkWidths } from "./bodies/trunk";
 import { furnitureArrived, furnitureBody } from "./bodies/furniture";
 import { paintFurniture } from "./bodies/furniture-canvas";
 import { drawable, type GLLayer, type GLPlant, type GLYard } from "./gl/layer";
+import { NightButton } from "./NightButton";
 import { createViewLayer, isLight, type LightLayer, type Quiet, type ViewLook } from "./light/layer";
 import { wayOf } from "./light/rise";
 import { FT } from "./light/yard";
@@ -166,6 +167,7 @@ export type LivingBlueprintProps = {
    *  pointer, and holds still on its own — the site plan's 3D view. */
   interactive?: boolean;
   /** How the 3D yard is drawn: in late light, or in coloured pencil. */
+  night?: boolean;
   look?: ViewLook;
   /** Told whether the yard's drawn lit: only then does it have looks. */
   onLit?: (lit: boolean) => void;
@@ -282,6 +284,7 @@ export function LivingBlueprint({
   documents,
   embed = false,
   interactive = false,
+  night,
   look = "light",
   onSlow,
   onLit,
@@ -412,6 +415,11 @@ export function LivingBlueprint({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef(renderer);
+  const [dark,setDark]=useState(false);
+  const [canLight,setCanLight]=useState(false);
+  const nightNow=mode==="3d" && (night ?? dark);
+  const nightRef=useRef(nightNow);
+  useEffect(()=>{nightRef.current=nightNow;},[nightNow]);
   const lookRef = useRef(look);
   const beyondRef = useRef({ top: 0, right: 0 });
   const shiftRef = useRef({ to: shift ?? [0, 0], now: shift ?? [0, 0] });
@@ -551,6 +559,12 @@ export function LivingBlueprint({
         cam.growth.yard = { start: Infinity };
         for (const p of scene.instances) sprout(cam.growth, p.id, Infinity, 1);
       }
+    }
+    // An immediate 3D click can beat the sheet's first camera measurement.
+    // In that case reveal the default view once ready, with no handoff tween.
+    if (!from && onOpeningRef.current && !cam.opened) {
+      cam.opened = true;
+      cam.waiting = true;
     }
     // One planted since comes up where it was put.
     const growth = cam.growth;
@@ -5920,12 +5934,11 @@ export function LivingBlueprint({
       // top of the mark it belongs to. So they trade places as the camera
       // swings, rather than both being drawn at once.
       //   A pool has no plan symbol of its own — its footprint IS the body,
-      //   so it stays drawn. A light's cone is the only thing showing where
-      //   the fixture aims, so the cone stays too.
+      //   so it stays drawn. Keep the aiming cone while editing a fixture.
       //   On the way in, the mark stays on the ground until its plant comes
       //   up out of it; on the way out, the plant goes back down into it.
       const bodyA = meta.kind === "poolPrefab" ? 1 : rising ? (up > 0.01 ? 1 : 0) : 1 - t;
-      const markA = meta.kind === "light" ? 1 : rising ? Math.max(0, 1 - up * 1.6) : t;
+      const markA = meta.kind === "light" && (sel || hover || !glDrawn.has(inst.id)) ? 1 : rising ? Math.max(0, 1 - up * 1.6) : t;
 
       ctx!.globalAlpha = bodyA * fade;
       const body = () => {
@@ -6373,6 +6386,7 @@ export function LivingBlueprint({
             z: inst.z,
             h,
             rw,
+            tilt: inst.beamTiltDegrees ?? undefined,
             rot: (inst.yawDeg * Math.PI) / 180,
             // A plain boulder turns gold when it's picked, not hovered.
             gold: sel || (hover && (inst.meta.kind !== "boulder" || inst.model === "AZBoulder1")),
@@ -6393,7 +6407,7 @@ export function LivingBlueprint({
       const lit = glDrew && isLight(gl) && (gl.lit || gl.away);
       if (lit !== litSaidRef.current) {
         litSaidRef.current = lit;
-        queueMicrotask(() => onLitRef.current?.(lit));
+        queueMicrotask(() => {setCanLight(lit); onLitRef.current?.(lit);});
       }
       if (lit !== litToldRef.current && designerRef.current?.houses) {
         litToldRef.current = lit;
@@ -7295,7 +7309,7 @@ export function LivingBlueprint({
         // The light settles for a moment after the view does.
         const layer = glLayerRef.current?.layer;
         if (W > 0 && H > 0 && isLight(layer)) {
-          layer.look(lookRef.current);
+          layer.look(lookRef.current,nightRef.current);
           layer.step();
         }
       }
@@ -7377,7 +7391,7 @@ export function LivingBlueprint({
       )}
       {!embed && (
         <>
-          <p className="pointer-events-none absolute right-3.5 top-3 text-right font-mono text-[11px] leading-relaxed text-faint">
+          <p style={nightNow?{color:"#d5e2f5"}:undefined} className="pointer-events-none absolute right-3.5 top-3 text-right font-mono text-[11px] leading-relaxed text-faint">
             {mode === "plan"
               ? "drag to pan · scroll to zoom"
               : "drag to orbit · shift-drag to pan · scroll to zoom"}
@@ -7386,7 +7400,7 @@ export function LivingBlueprint({
             <br />
             {editing ? "click a plant to edit it" : "tap a plant to find its kind"}
           </p>
-          <p className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+          <p style={nightNow?{color:"#d5e2f5"}:undefined} className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
             {projectName} · drawn to scale from headset data · Verde Vision
           </p>
         </>
@@ -7436,6 +7450,7 @@ export function LivingBlueprint({
               Plan
             </button>
           </div>
+          {mode==="3d" && canLight && <NightButton night={nightNow} toggle={()=>setDark(!dark)} />}
           {(documents?.blueprint || documents?.estimate) && (
             <div className="flex overflow-hidden rounded-lg border border-rule bg-card">
               {documents.blueprint && (

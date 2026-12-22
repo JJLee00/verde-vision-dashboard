@@ -166,3 +166,33 @@ export const FIXTURE_PROJECT: ProjectFileJSON = {
   ],
   northHeadingDegrees: null,
 };
+
+// Open planting beds for checking beam direction, coverage and overlap.
+export function lightingFixture(total=12): ProjectFileJSON {
+  const wash=(x:number,z:number)=>({...place("NightFloodlight",x,z,"Small"),rotationY:1,rotationW:0});
+  return {...FIXTURE_PROJECT, projectName:"Solana",removalMarkers:[],
+    houseLooks:{[FIXTURE_PROJECT.featurePolygons![0].id]:{roof:"hip",tile:"#a25d42",wall:"#e2d4b9",
+      openings:[{wall:2,kind:"wide",at:2},{wall:2,kind:"door",at:5.6}]}},
+    placements:[
+      wash(-24,-6),wash(-10,-6),
+      place("MexicanFencePost",-17,-8,"15g"),
+      place("NightUplight",-17,-10,"Small"),
+      place("OrganPipe",-5,6,"15g"),
+      place("GoldenBarrel",-9,7,"15g"),
+      place("GoldenBarrel",-7,9,"5g"),
+      place("AZBoulder1",-10,4,"Medium"),
+      place("AloeFerox",4,-9,"15g"),
+      place("AgaveAmericana",-22,6,"15g"),
+      place("YellowLantana",-15,11,"5g"),
+      place("PurpleLantana",4,8,"5g"),
+      place("MexicanFencePost",23,7,"15g"),
+      place("YellowLantana",20,10,"5g"),
+      place("GoldenBarrel",18,13,"5g"),
+      place("GoldenBarrel",21,14,"5g"),
+      place("NightUplight",-5,4,"Small"),
+      place("AgaveAmericana",16,8,"15g"),
+      place("NightUplight",16,6,"Small"),
+      ...[-8,-4,0,4,8,12,16].map((z,i)=>place("NightPathlight",i%2?9:13,z,"Small")),
+      ...Array.from({length:Math.max(0,total-12)},(_,i)=>place("NightPathlight",-28+i%10*4,Math.floor(i/10)*3-10,"Small")),
+    ]};
+}

@@ -62,6 +62,7 @@ export type GLPlant = {
   h: number;
   rw: number;
   rot: number;
+  tilt?: number;
   gold: boolean;
   /** picked, not only hovered */
   picked: boolean;
@@ -142,7 +143,7 @@ function core(b: MeshBuilder, pts: [number, number, number][], col: Rgba, gold: 
 /** One plant grown and laid out. Its key is everything its leaves depend
  *  on; colours both ways are in it, so a pick or hover doesn't rebuild. */
 export function plantKey(p: GLPlant) {
-  return `${p.model}|${p.id}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.g}|${p.scale}`;
+  return `${p.model}|${p.id}|${p.x}|${p.z}|${p.h}|${p.rw}|${p.rot}|${p.tilt ?? ""}|${p.g}|${p.scale}`;
 }
 
 export function buildPlant(p: GLPlant, level = 0): Built {
@@ -315,7 +316,7 @@ export function buildPlant(p: GLPlant, level = 0): Built {
     default:
       if (furnitureReady(p.model)) buildFurniture(b, p.model, x, z, rot);
       else if (SUCCULENT_MODELS.has(p.model)) buildSucculent(b, p.model, x, z, h, rw, rot, id);
-      else if (GLYPH_MODELS.has(p.model)) buildGlyph(b, p.model, x, z, h, rw, rot, p.g, p.scale);
+      else if (GLYPH_MODELS.has(p.model)) buildGlyph(b, p.model, x, z, h, rw, rot, p.g, p.scale, p.tilt);
       else buildTree(b, p.model, x, z, h, rw, rot, id);
   }
   return b.finish();

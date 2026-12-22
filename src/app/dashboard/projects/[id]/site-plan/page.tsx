@@ -2,7 +2,7 @@ import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getMembership } from "@/lib/org";
-import { FIXTURE_PROJECT } from "@/lib/viewer/fixture";
+import { FIXTURE_PROJECT, lightingFixture } from "@/lib/viewer/fixture";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
 import { pricesFromRows } from "@/lib/price-book";
 import { FIXTURE_DESERT, FIXTURE_DESIGNED, FIXTURE_FURNITURE, FIXTURE_MASSED, FIXTURE_PLAN, fixtureWalked } from "@/lib/site-plan/fixture";
@@ -32,16 +32,17 @@ export default async function SitePlanPage({
     // ?yard=1: made on the headset. ?new=1: nothing yet, at the start.
     // ?full=1: planted in masses. ?furniture=1: every piece of furniture.
     const q = await searchParams;
-    if (q.yard) {
-      const yard = yardPlan(FIXTURE_PROJECT);
+    if (q.yard || q.lights) {
+      const sample = q.lights ? lightingFixture(q.lights === "100" ? 100 : 12) : FIXTURE_PROJECT;
+      const yard = yardPlan(sample);
       return (
         <SitePlanBuilder
           projectId="fixture"
-          projectName={FIXTURE_PROJECT.projectName}
+          projectName={sample.projectName}
           initial={yard.plan}
           readOnly={YARD(true)}
           designReadOnly={null}
-          walked={{ project: FIXTURE_PROJECT, fit: yard.fit }}
+          walked={{ project: sample, fit: yard.fit }}
           prices={FIXTURE_PRICES}
           userId="fixture"
           planImageUrl={null}

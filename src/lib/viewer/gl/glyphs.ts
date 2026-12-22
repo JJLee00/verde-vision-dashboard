@@ -5,6 +5,7 @@
 // Nothing here is written in depth: like the canvas, each part goes over
 // the last, and a nearer plant over the lot.
 
+import { fixture } from "./fixtures";
 import { BARREL_RIBS, barrelCloud, barrelCrown, barrelRib, barrelRibAngle, barrelSpikes } from "../bodies/barrel";
 import { palmFronds, rosetteLeaves, saguaroArms, saguaroR } from "../bodies/glyphs";
 import { trunkLimbs, trunkWidths } from "../bodies/trunk";
@@ -45,12 +46,12 @@ export const GLYPH_MODELS = new Set([
 ]);
 
 /** Lays out the glyph of `model`'s kind; `scale` is a pool's size. */
-export function buildGlyph(b: MeshBuilder, model: string, x: number, z: number, h: number, rw: number, rot: number, g: number, scale: number) {
+export function buildGlyph(b: MeshBuilder, model: string, x: number, z: number, h: number, rw: number, rot: number, g: number, scale: number, tilt?: number) {
   if (model === "Firebarrel") barrel(b, x, z, h, rw, rot);
   else if (model === "MexFanPalm") palm(b, x, z, h, g);
   else if (model === "SaguaroSpear") saguaro(b, x, z, h, rw, g);
   else if (model === "Orange_Tree") tree(b, model, x, z, h, rw, rot);
-  else if (model.startsWith("Night")) light(b, x, z, h);
+  else if (model.startsWith("Night")) fixture(b, model, x, z, rot, tilt);
   else if (model === "SwimmingPool") pool(b, x, z, rot, scale);
   else rosette(b, x, z, h, rw);
 }
@@ -152,15 +153,6 @@ function tree(b: MeshBuilder, model: string, x: number, z: number, h: number, rw
   const top = symbolRing(x, h * 0.92, z, rw * 0.55, sym, rot, 48);
   disc(b, top);
   ring(b, top, [0, 1, 0], STROKE);
-}
-
-/** A night light: its stem, and the lamp at its top — gold only picked. */
-function light(b: MeshBuilder, x: number, z: number, h: number) {
-  const top: V3 = [x, Math.max(h, 0.5), z];
-  const s0 = b.strokes;
-  b.stroke([x, 0, z], top, [0, 0, 1.4], verde(0.7), GOLD, false);
-  b.stroke(top, top, [0, 0, 5], gold(0.7), GOLD, true);
-  b.strokeRun(s0, 0, undefined, 0, { pickedGold: true });
 }
 
 /** A pool: its footprint, 10 by 6 feet a unit of `scale`, turned by

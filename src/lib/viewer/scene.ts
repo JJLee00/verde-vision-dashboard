@@ -23,6 +23,7 @@ export type Instance = {
   x: number; // feet, plan
   z: number;
   yawDeg: number;
+  beamTiltDegrees?: number | null;
   scale: number;
   containerType: string | null;
 };
@@ -120,6 +121,7 @@ export function buildScene(project: ProjectFileJSON, { basins: withBasins = fals
     return {
       id: p.id,
       model: p.plantModelName,
+      beamTiltDegrees: p.beamTiltDegrees,
       meta: speciesMeta(p.plantModelName),
       x,
       z,
