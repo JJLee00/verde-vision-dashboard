@@ -4,8 +4,7 @@
 // (desert-ground.ts), on one flat field of apricot.
 //
 // It's the lit yard's own shapes, sun and shadows (layer.ts). Only the
-// ground and the plain roofs are made here: gravel, and tiles one by one,
-// are more than flat paint can carry.
+// ground and the plain roofs are made here.
 
 import { wallsOf } from "@/lib/house/look";
 import type { Painted, Place } from "./desert-ground";
@@ -14,7 +13,7 @@ import { addPlainRoof, type Building } from "./house";
 import { M, Mesh } from "./mesh";
 import { rgb } from "./pencil-plant";
 import { buildingAt, spreads, STANDS, wayOf } from "./rise";
-import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
+import { ENVIRONMENT, HEAD, HUSH, ILLUSTRATION, MASK, SHADOW } from "./shaders";
 import { fill, type XZ } from "./shape";
 import { GROUND_Y, PHOTOS, type LitYard } from "./yard";
 
@@ -99,24 +98,25 @@ vec3 sierra(vec2 uv){
 `;
 
 /** The yard itself, with the lit yard's own corners (`MAIN_VS`). */
-export const desertFS = () => HEAD + MASK + SHADOW + `
+export const desertFS = () => HEAD + MASK + SHADOW + ILLUSTRATION + `
 in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid,uAlong; uniform float uClip,uGround;
-uniform sampler2DArray uPhoto; uniform vec4 uPh[${PHOTOS.length}];
+uniform vec4 uPh[${PHOTOS.length}];
 out vec4 o;
 ${PAINT}${LAID}
 void main(){
+  if(vM==10 && buried(uEye,vP)) discard;
   if(uGround>.5){ vec2 d=dug(vP.xz); if(max(d.r,d.g)>.5) discard; }
   vec3 N=normalize(vN),V=normalize(uEye-vP),L=uSun,W=vec3(vR.x+uMid.x,vR.y,vR.z+uMid.y);
   if(dot(N,V)<-.15) N=-N;
   float nl=dot(N,L),s=nl>.0?sharp(vP+N*uShB.x*1.1+L*.012,.012)*smoothstep(.0,.06,nl):0.;
-  if(vM==${M.field}){ float a=1.-s; o=vec4(shaded(FIELD)*a,a); return; }
+  if(vM==${M.field}){ float a=1.-s; o=vec4(afterDark(shaded(FIELD),vP,N)*a,a); return; }
   float face=smoothstep(.08,.86,nl); // how squarely it looks at the sun
   // a brush's unevenness, broad and barely there
   float b=vn(W*.55+3.)*.55+vn(W*1.7)*.45,m=max(length(dFdx(W)),length(dFdy(W)));
   vec3 A=pow(vC,vec3(1./2.2)),c=A; float body=mix(.984,1.014,b);
   if(vM==${M.paint}){
-    // as it is
+    // Preserve the flat band colour.
   } else if(vM>=16){
     vec4 ph=uPh[vM-16]; vec3 mean=vec3(.60,.50,.40); bool rim=vA.x>500.,lawn=${at("yard_turf")}; vec2 uv=W.xz/ph.y;
     if(ph.x>=0.) mean=textureLod(uPhoto,vec3(uv,ph.x),9.).rgb;
@@ -152,26 +152,26 @@ void main(){
       // its floor is lighter the nearer it is, and its sides are all one
       c=mix(${rgb("#9fe0d2")},${rgb("#45bfc0")},smoothstep(.1,.8,under)); c=mix(c,${rgb("#1d9db0")},smoothstep(.8,2.1,under));
       c=mix(mix(${rgb("#127a90")},${rgb("#1f8fa1")},smoothstep(-.2,.6,nl)),c,smoothstep(.35,.6,N.y));
-      o=vec4(c*body,1.); return;
+      o=vec4(afterDark(c*body,vP,N),1.); return;
     }
     c=vA.x>=1.?${rgb("#1d8fa3")}:mix(A,${rgb("#d7ece0")},.7);
   } else if(vM==${M.glass}){
     // dark, with the light across it at a slant
     float x=dot(W,vec3(.55,.62,.55))*.62+.2,e=max(fwidth(x),1e-4),k=smoothstep(.30-e,.30+e,abs(fract(x)-.5));
-    c=mix(${rgb("#3a3158")},${rgb("#5a4f7d")},k); o=vec4(mix(c*.86,c,s),1.); return;
+    c=mix(${rgb("#3a3158")},${rgb("#5a4f7d")},k); o=vec4(afterDark(mix(c*.86,c,s),vP,N),1.); return;
   } else if(vM==${M.metal}) c=${rgb("#5b2c4a")};
   else if(vM==${M.wood}) c=${rgb("#f2a338")}*mix(1.,lum(A)/.335,.55);
   else if(vM==${M.stone}) c=mix(A,${rgb("#fff2dc")},.75);
   vec3 day=c*mix(vM==${M.stucco}?vec3(.95,.91,.89):vec3(.84,.76,.79),vec3(1.05,1.03,.99),N.y>.97?.9:face);
   // what's in shade still has a lighter side
   vec3 night=shaded(c)*mix(.93,1.05,clamp(dot(N,vec3(-.5,.6,-.62))*.5+.5,0.,1.));
-  o=vec4(mix(night,day,s)*body,1.);
+  o=vec4(afterDark(mix(night,day,s)*body,vP,N),1.);
 }`;
 
 /** The water's surface: the shade that falls on it, and a few strokes of
  *  light; and, with \`uFlow\` from 0 up, what runs down a spillway. */
 export const DESERT_WATER_FS = HEAD + MASK + SHADOW + `
-in vec3 vP,vC; in vec2 vA; uniform vec2 uMid,uAlong; uniform float uFlow; out vec4 o;
+in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid,uAlong; uniform float uFlow,uNight; out vec4 o;
 ${PAINT}
 /** Strokes of light, one to a cell and none in most. */
 float strokes(vec2 p,float seed){
@@ -182,24 +182,28 @@ float strokes(vec2 p,float seed){
   return h.x<.40?(1.-smoothstep(w-e*.6,w+e*.6,abs(d.y)))*step(abs(d.x),l)*clamp(w/e*1.6,0.,1.)*step(0.,w):0.;
 }
 void main(){
+  if(buried(uEye,vP)) discard;
   bool own=vA.x>.5; if(uFlow<0.&&!own&&dug(vP.xz).g>.5) discard;
   vec2 w=vP.xz+uMid,p=vec2(dot(w,uAlong),dot(w,vec2(-uAlong.y,uAlong.x)));
-  if(uFlow>=0.){ float k=smoothstep(.42,.62,vn(vec3(w*16.,vP.y*1.4))); vec3 c=mix(${rgb("#8fdcd6")},${rgb("#f4fffa")},k); float a=.9*uFlow; o=vec4(c*a,a); return; }
+  if(uFlow>=0.){ float k=smoothstep(.42,.62,vn(vec3(w*16.,vP.y*1.4))); vec3 c=mix(${rgb("#8fdcd6")},${rgb("#f4fffa")},k); float a=.9*uFlow; o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight)*a,a); return; }
   float s=sharp(vP+vec3(0.,.03,0.),.02),g=strokes(p,1.)*mix(.35,.85,s),a=(1.-s)*.42;
-  vec3 c=mix(${rgb("#2a4c86")}*a,${rgb("#f4fff6")},g); o=vec4(c,a*(1.-g)+g);
+  vec3 c=mix(${rgb("#2a4c86")}*a,${rgb("#f4fff6")},g); o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight),a*(1.-g)+g);
 }`;
 
 /** The field, the yard on it, its plants. */
 export const DESERT_OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 vU; uniform sampler2D uT,uP,uPlain; uniform float uK,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}
+#define PAINTED_DESERT ${rgb(FIELD)}
+${ENVIRONMENT}
 vec4 crisp(sampler2D s){
   vec4 c=texture(s,vU); if(uSharp.z<=0.) return c;
   vec4 a=texture(s,vU+vec2(uSharp.x,0.)),b=texture(s,vU-vec2(uSharp.x,0.)),d=texture(s,vU+vec2(0.,uSharp.y)),e=texture(s,vU-vec2(0.,uSharp.y));
   return clamp(c+(c-(a+b+d+e)*.25)*uSharp.z,min(c,min(min(a,b),min(d,e))),max(c,max(max(a,b),max(d,e))));
 }
 void main(){
-  float q=aloud(vU); vec4 t=crisp(uT)/uK*q,p=crisp(uP)/uK*q; vec3 c=${rgb(FIELD)}*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
+  float q=aloud(vU); vec4 t=crisp(uT)/uK*q,p=crisp(uP)/uK*q; vec3 c=(t.a<.9999?landscape(vU,${rgb(FIELD)},q):vec3(0.))*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
+  c=lensFlare(c,vU,q,.78);
   if(uMix<1.) c=mix(texture(uPlain,vU).rgb,c,uMix);
   o=vec4(c+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.,1.);
 }`;

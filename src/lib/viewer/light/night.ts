@@ -24,7 +24,7 @@ export function lightsFor(plants: GLPlant[], mid: number[], eye: number[]): Ligh
       flood = p.model === "NightFloodlight";
     // Store the vertical cosine in the heading length. The disjoint
     // ranges [1,3] and [4,6] retain fixture type even for vertical beams.
-    const r = path ? 1.1 : flood ? 8 : 6;
+    const r = path ? 1.35 : flood ? 8 : 6;
     const scale = path ? 0 : (flood ? 5 : 2) + Math.cos(angle(p.model, p.tilt));
     lamps.set([x, z, -Math.sin(p.rot) * scale, Math.cos(p.rot) * scale], 4 * i);
     const k = Math.floor(i / GROUP) * 4;
@@ -72,20 +72,20 @@ highp vec3 lamplight(highp vec3 pos, highp vec3 normal){
       highp float kind=length(lamp.zw);
       bool path=kind<.5,flood=kind>3.5;
       highp vec3 delta=pos-vec3(lamp.x,path?.5:flood?.102:.164,lamp.y);
-      highp float d2=dot(delta,delta), limit=path?1.2:flood?64.:36.;
+      highp float d2=dot(delta,delta), limit=path?1.8:flood?64.:36.;
       if(d2>limit)continue;
       highp vec3 ray=delta*inversesqrt(max(.0001,d2));
       highp float vertical=kind-(flood?5.:2.);
       highp vec2 face=lamp.zw*sqrt(max(0.,1.-vertical*vertical))/max(kind,.01);
       highp float axis=path?-ray.y:dot(ray.xz,face)+ray.y*vertical;
-      highp float beam=path?smoothstep(.405,.96,axis):flood?smoothstep(.643,.985,axis):smoothstep(.866,.954,axis);
+      highp float beam=path?smoothstep(.34,.90,axis):flood?smoothstep(.643,.985,axis):smoothstep(.866,.954,axis);
       highp float scatter=path?.018:.12/(1.+d2*5.);
       highp float cosine=mix(1.,.18+.82*max(0.,dot(normal,-ray)),min(1.,dot(normal,normal)));
-      highp float energy=(beam*cosine*(flood&&vertical>0.?smoothstep(-.18,.09,ray.y):1.)+scatter)*(1.-smoothstep(.28,1.,d2/limit))/(1.+d2*(path?3.2:flood?.23:.28));
-      light+=energy*(path?vec3(2.0,1.11,.49):flood?vec3(1.28,.78,.39):vec3(2.3,1.28,.47));
-      light+=vec3(1.8,1.15,.54)*exp(-d2*(path?390.:260.));
+      highp float energy=(beam*cosine*(flood&&vertical>0.?smoothstep(-.18,.09,ray.y):1.)+scatter)*(1.-smoothstep(.28,1.,d2/limit))/(1.+d2*(path?2.85:flood?.23:.28));
+      light+=1.4*energy*(path?vec3(2.0,1.11,.49):flood?vec3(1.28,.78,.39):vec3(2.3,1.28,.47));
+      light+=vec3(3.,1.95,.91)*exp(-d2*(path?235.:175.));
     }
   }
-  return light/(1.+.48*light);
+  return light/(1.+.39*light);
 }
 `;

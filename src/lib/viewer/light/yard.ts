@@ -35,8 +35,9 @@ export const PHOTO_DEEP = [0.004, 0.004, 0.006, 0.006, ...paving.map((p) => ({ p
 export type LitYard = {
   /** Middle of the yard, in scene feet: the meshes' origin. */
   mid: [number, number];
-  /** Metres from there to the edge of what's drawn. */
+  /** Keep shadow resolution tied to the design, independent of the outer soil. */
   reach: number;
+  groundRadius: number;
   /** The tallest thing on it, in metres. */
   top: number;
   /** Ground, paving and turf roots: cut away where a pool is dug. */
@@ -105,7 +106,7 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     ...s.instances.map((i): XZ => [(i.x - mid[0]) * FT, (i.z - mid[1]) * FT]),
   ];
   if (all.length < 3) all.push([-6, -6], [6, -6], [6, 6], [-6, 6]);
-  // The ground runs on a little past everything, then fades into the paper.
+  // Keep the original design bounds for shadow maps and the inner gravel scatter.
   const round = hull(all);
   const size = Math.sqrt(areaOf(round)) || 6;
   const apron = clamp(size * 0.07, 1, 3.5);
@@ -204,24 +205,41 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
 
   /* ── the ground ── */
   const swell = (x: number, z: number) => GROUND_Y + noise(x * 0.5, 3, z * 0.5) * 0.01 + noise(x * 2.1, 9, z * 2.1) * 0.005;
-  const step = Math.max(0.11, (x1 - x0) / (lite ? 190 : 280), (z1 - z0) / (lite ? 190 : 280));
-  const [nx, nz] = [Math.ceil((x1 - x0) / step), Math.ceil((z1 - z0) / step)];
+  // Continue the same mesh past the lot. Only the outer cells grow wider.
+  const extension = 10;
+  const outerSteps = lite ? 10 : 16;
+  const step = Math.max(0.11, Math.max(x1 - x0, z1 - z0) / (lite ? 150 : 200));
+  const axis = (lo: number, hi: number) => {
+    const count = Math.ceil((hi - lo) / step);
+    const extra = Array.from({ length: outerSteps }, (_, i) => {
+      const t = (i + 1) / outerSteps;
+      return extension * t * (.2 + .8 * t);
+    });
+    return [
+      ...extra.map(d => lo - d).reverse(),
+      ...Array.from({ length: count + 1 }, (_, i) => lerp(lo, hi, i / count)),
+      ...extra.map(d => hi + d),
+    ];
+  };
+  const gridX = axis(x0, x1), gridZ = axis(z0, z1);
+  const nx = gridX.length - 1, nz = gridZ.length - 1;
+  const falloff = (d: number) => Math.max(0, d - apron - extension * .3) / (fade + extension * .7);
   const [base, pale, dark] = [hex("#cdb297"), hex("#dcc8ac"), hex("#b0937f")];
   const beyond = (x: number, z: number) => (contains(round, x, z) ? 0 : edgeDistance(round, x, z));
   const ids = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
-  const gone = (d: number) => d > apron + fade;
+
   for (let j = 0; j <= nz; j++)
     for (let i = 0; i <= nx; i++) {
-      const x = x0 + i * step;
-      const z = z0 + j * step;
+      const x = gridX[i];
+      const z = gridZ[j];
       const d = beyond(x, z);
-      if (d > apron + fade + step * 1.6) continue;
+      if (d > apron + fade + extension + 2) continue;
       const e = 0.04;
       const k = noise(x * 0.8, 1, z * 0.8);
       const c = mix(mix(base, pale, smooth(-0.2, 0.7, k)), dark, smooth(0.1, 0.8, noise(x * 0.45 + 9, 4, z * 0.45)) * 0.5);
       const n = norm([swell(x - e, z) - swell(x + e, z), 2 * e, swell(x, z - e) - swell(x, z + e)]);
       // How far into the fade it is, 0 to 1 and on.
-      ids[j * (nx + 1) + i] = ground.v([x, swell(x, z), z], n, c, M.ground, Math.max(0, d - apron) / fade);
+      ids[j * (nx + 1) + i] = ground.v([x, swell(x, z), z], n, c, M.ground, falloff(d));
     }
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
@@ -232,15 +250,23 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
     }
 
   /* ── gravel: a scatter of small stones, thin on a big yard ── */
+  const gravelEdge = apron + fade * .65;
   addGravel(fine, [x0, x1, z0, z1], (x, z) => {
     const d = beyond(x, z);
-    if (gone(d + fade * 0.35)) return null;
+    if (d > gravelEdge) return null;
     for (const r of buildings) if (contains(r, x, z) || edgeDistance(r, x, z) < 0.05) return null;
     for (const r of laid) if (contains(r, x, z) || edgeDistance(r, x, z) < 0.05) return null;
     for (const r of holes) if (contains(r, x, z) || edgeDistance(r, x, z) < 0.36) return null;
     for (const r of rooms) if (contains(r, x, z) || edgeDistance(r, x, z) < 0.12) return null;
-    return [swell(x, z), Math.max(0, d - apron) / fade];
+    return [swell(x, z), 0, 0];
   }, lite ? 4200 : 11000);
+  // Keep the original scatter inside the property. Budget a separate pass
+  // for the outer band so it never thins the gravel around the plants.
+  addGravel(fine, [x0 - extension, x1 + extension, z0 - extension, z1 + extension], (x, z) => {
+    const d = beyond(x, z);
+    if (d <= gravelEdge || falloff(d) >= .92) return null;
+    return [swell(x, z), falloff(d), d - gravelEdge];
+  }, lite ? 2200 : 5600);
   const loose = fine.ni;
 
   /* ── turf ── */
@@ -261,7 +287,8 @@ export function buildYard(s: YardSource, lite: boolean): LitYard {
   const houses = buildingsOf(s, mid, null);
   const reach = Math.max(...[[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => Math.hypot(x, z))) * 0.86;
   const covers = (x: number, z: number) => beyond((x - mid[0]) * FT, (z - mid[1]) * FT) < apron * 0.8;
-  return { mid, reach, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, drawn, grass, paved, covers };
+  const groundRadius = Math.hypot(Math.max(-x0, x1) + extension, Math.max(-z0, z1) + extension);
+  return { mid, reach, groundRadius, top: Math.max(3, ...houses.map(topOf)), ground, fine, pools, water, falls, holes, rooms, photos, drawn, grass, paved, covers };
 }
 
 /* ── Laying ──────────────────────────────────────────────────────── */
@@ -378,7 +405,7 @@ const ICO = (() => {
   return { at, f: up };
 })();
 
-function addGravel(g: Mesh, [x0, x1, z0, z1]: number[], ground: (x: number, z: number) => [number, number] | null, most: number) {
+function addGravel(g: Mesh, [x0, x1, z0, z1]: number[], ground: (x: number, z: number) => [height: number, fade: number, outside: number] | null, most: number) {
   const r = rng(11);
   const cols = ["#cdb39b", "#bda28e", "#e6d9c7", "#b39a90", "#c2b1ac", "#a8958f", "#d8c2a6", "#c9aa96"].map(hex);
   const area = (x1 - x0) * (z1 - z0);
@@ -390,7 +417,7 @@ function addGravel(g: Mesh, [x0, x1, z0, z1]: number[], ground: (x: number, z: n
     if (noise(x * 0.9, 7, z * 0.9) < -0.1 && r() < 0.6) continue;
     const lies = ground(x, z);
     if (!lies) continue;
-    const [at, far] = lies;
+    const [at, far, outside] = lies;
     const S = (0.012 + big ** 3 * 0.035) * grow;
     const [sx, sy] = [S * (1 + wide * 0.6), S * (0.55 + flat * 0.3)];
     const c = shade(cols[Math.min(cols.length - 1, (hue * cols.length) | 0)], 0.9 + tone * 0.2);
@@ -399,7 +426,7 @@ function addGravel(g: Mesh, [x0, x1, z0, z1]: number[], ground: (x: number, z: n
     for (const v of ICO.at) {
       const b = 0.85 + r() * 0.3;
       const [px, pz] = [v[0] * sx * b, v[2] * S * b];
-      g.v([x + px * cs - pz * sn, at + sy * 0.35 + v[1] * sy * b, z + px * sn + pz * cs], norm([v[0], v[1] + 0.9, v[2]]), c, M.rock, far);
+      g.v([x + px * cs - pz * sn, at + sy * 0.35 + v[1] * sy * b, z + px * sn + pz * cs], norm([v[0], v[1] + 0.9, v[2]]), c, M.rock, far, outside);
     }
     for (let i = 0; i < ICO.f.length; i += 3) g.t(s + ICO.f[i], s + ICO.f[i + 1], s + ICO.f[i + 2]);
   }

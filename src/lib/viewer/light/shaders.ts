@@ -3,6 +3,7 @@
 // materials.
 
 import { LAMPS } from "./night";
+import { GROUND_Y } from "./yard";
 import { SKY } from "./sky";
 import { DESERT_PLANT } from "./desert-plant";
 import { PENCIL_PLANT } from "./pencil-plant";
@@ -26,6 +27,13 @@ vec3 sky(vec3 d){
 /** Where pools are dug (red) and hot tubs stand (green), from above. */
 export const MASK = `uniform sampler2D uMask; uniform vec4 uBox;
 vec2 dug(vec2 p){ vec2 q=(p-uBox.xy)*uBox.zw; return q.x<0.||q.y<0.||q.x>1.||q.y>1.?vec2(0.):textureLod(uMask,q,0.).rg; }
+// At grazing angles the sight line can cross grade beyond the finite yard.
+bool buried(vec3 eye,vec3 p){
+  const float grade=${GROUND_Y};
+  if(p.y>=grade || eye.y<=grade) return false;
+  vec2 cut=dug(mix(eye.xz,p.xz,(eye.y-grade)/(eye.y-p.y)));
+  return max(cut.r,cut.g)<.5;
+}
 `;
 
 /** How many boxes of words there can be, and how far round each the yard
@@ -36,6 +44,52 @@ const HUSH_SOFT = 104;
 export const QUAD = `#version 300 es
 out vec2 vU;
 void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
+
+// Sample coverage only at the three full-screen triangle vertices. The
+// accumulated yard and plant buffers contain premultiplied coverage.
+export const SOLAR_QUAD = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D uT,uP;
+uniform float uK,uDusk;
+uniform mat3 uStars;
+uniform vec3 uSkySun;
+uniform vec4 uLens,uSoil;
+out vec2 vU;
+flat out vec4 vSolar;
+flat out vec2 vFlare;
+void main(){
+  vU=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);
+  gl_Position=vec4(vU*2.-1.,0.,1.);
+  vSolar=vec4(0.);
+  vFlare=vec2(0.);
+  vec3 sun=transpose(uStars)*uSkySun;
+  if(sun.z<=.05 || uDusk>=1.) return;
+  float focal=uSoil.w/uLens.y;
+  vec2 uv=(sun.xy/sun.z*uSoil.w+uLens.zw)/uLens.xy;
+  vec2 bounds=uLens.xy/uLens.y;
+  float outside=length((uv-clamp(uv,0.,1.))*bounds);
+  const float fadeDistance=.54;
+  if(outside>=fadeDistance) return;
+  // Follow the projected sun from the optical centre to the frame edge.
+  // Sample that edge for occlusion even when the sun itself is off screen.
+  vec2 centre=uLens.zw/uLens.xy;
+  vec2 offset=uv-centre;
+  vec2 extent=mix(centre,1.-centre,step(vec2(0.),offset));
+  vec2 span=abs(offset)/max(extent,vec2(.001));
+  vec2 edge=centre+offset/max(1.,max(span.x,span.y));
+  float radius=clamp(.010*focal,.006,.024);
+  // Let rays reach into the shot while the disc continues off screen.
+  vFlare=edge+(uv-edge)/(1.+length((uv-edge)*bounds)*12.);
+  float visible=0.;
+  for(int i=0;i<21;i++){
+    float a=float(i)*2.399963;
+    vec2 pos=clamp(edge+vec2(cos(a),sin(a))*sqrt(float(i)/21.)*radius/bounds,0.,1.);
+    vec2 cover=vec2(textureLod(uT,pos,0.).a,textureLod(uP,pos,0.).a)/uK;
+    vec2 light=1.-clamp(cover,0.,1.);
+    visible+=light.x*light.y;
+  }
+  vSolar=vec4(uv,radius,visible/21.*(1.-smoothstep(.02,fadeDistance,outside))*(1.-uDusk));
+}`;
 
 export const DEPTH_VS = HEAD + RISE_GLSL + `invariant gl_Position;
 layout(location=0) in vec3 aP; uniform mat4 uVP;
@@ -123,10 +177,36 @@ void main(){
 }`;
 
 /** `photos` is how many paving photos there are. */
-export const mainFS = (photos: number) => HEAD + MASK + SHADOW + LAMPS + `
+// The same granite grain continues across the edge of the detailed yard.
+// Blend two rotated, differently scaled samples to hide repeated markings.
+const SOIL = `
+uniform highp sampler2DArray uPhoto;
+uniform float uSoilSlot;
+vec3 soilGrain(vec2 p,float footprint){
+  if(uSoilSlot<0. || footprint>.5) return vec3(0.);
+  float lod=log2(max(1.,footprint*512.));
+  vec3 a=textureLod(uPhoto,vec3(p*.5,uSoilSlot),lod).rgb;
+  vec3 b=textureLod(uPhoto,vec3(mat2(.21,-.20,.20,.21)*p,uSoilSlot),max(0.,lod-.8)).rgb;
+  vec3 grain=(mix(a,b,.42)-vec3(.292,.162,.076))*vec3(.68,1.,1.52);
+  return clamp(grain,vec3(-.14),vec3(.22))*(1.-smoothstep(.075,.5,footprint));
+}`;
+
+export const ENVIRONMENT = SOIL + SKY;
+
+// The illustrated themes work in display colours, before their paper finish.
+export const ILLUSTRATION = SOIL + LAMPS + `
+vec3 afterDark(vec3 day, vec3 pos, vec3 normal){
+  if(uNight<=0.) return day;
+  vec3 light=lamplight(pos,normal);
+  vec3 moon=day*vec3(.102,.154,.298)+vec3(.006,.01,.036);
+  return mix(day,moon+(day+.07)*light*.78,uNight);
+}
+`;
+
+export const mainFS = (photos: number) => HEAD + MASK + SHADOW + LAMPS + SOIL + `
 in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid; uniform float uClip,uGround;
-uniform sampler2DArray uPhoto; uniform vec4 uPh[${photos}];
+uniform vec4 uPh[${photos}];
 out vec4 o;
 float relief(vec3 p){
   if(vM==1) return fb(p*5.)*.020+vn(p*31.)*.0016;
@@ -153,11 +233,14 @@ vec3 paved(int k,vec2 uv,vec3 N,inout vec3 n,vec3 flatC){
   return a;
 }
 void main(){
-  if(vP.y<uClip) discard;
+  if(vP.y<uClip || (vM==10 && buried(uEye,vP))) discard;
   if(uGround>.5){ vec2 d=dug(vP.xz); if(max(d.r,d.g)>.5) discard; }
   vec3 N=normalize(vN),V=normalize(uEye-vP),A=vC,W=vec3(vR.x+uMid.x,vR.y,vR.z+uMid.y);
   if(vM!=15&&dot(N,V)<-.15) N=-N;
   vec3 n=N;
+  // Only filter the ground. Retain the camera's crisp focus on the design.
+  float soilPixel=max(length(dFdx(W.xz)),length(dFdy(W.xz)));
+  float distant=smoothstep(12.,52.,length(uEye-vP));
   if(vM<6||vM==12||vM==10){
     float e=vM==0||vM==5||vM==3?.006:.010,h=relief(W);
     vec3 gr=vec3(relief(W+vec3(e,0,0)),relief(W+vec3(0,e,0)),relief(W+vec3(0,0,e)))-h; gr/=e; gr-=N*dot(gr,N); n=normalize(N-gr*(vM==0?.55:.8));
@@ -168,8 +251,18 @@ void main(){
   else if(vM==2){ float q=fb(W*8.+vA.x*3.); A*=mix(.74,1.22,q); A=mix(A,A*vec3(1.55,1.42,1.28)+.012,smoothstep(.60,.78,fb(W*5.+vA.x))*.42); }
   else if(vM==3){ float w=vn(vec3(W.x*3.,W.y*3.,W.z*15.)+vA.x*7.); A*=mix(.88,1.09,w)*mix(.95,1.05,b); A=mix(A,A*vec3(.86,.70,.58),smoothstep(.66,.82,vn(vec3(W.x*28.,W.y*28.,W.z*70.)+vA.x*5.))*.55); }
   else if(vM==5){ vec3 k=vA.x>=2.?vec3(40.,40.,3.):vA.x>=1.?vec3(40.,3.,40.):vec3(3.,40.,40.); A*=mix(.72,1.18,vn(W*k+vA.x*9.)); }
-  else if(vM==0){ A*=mix(.84,1.12,fb(W*2.4))*mix(.86,1.12,vn(W*70.)); A=mix(A,A*vec3(.90,.72,.66),smoothstep(.52,.75,fb(W*.7+2.))*.5); }
-  else if(vM==12) A*=mix(.82,1.14,fb(W*5.));
+  else if(vM==0){
+    n=normalize(mix(n,vec3(0.,1.,0.),.8*distant));
+    A*=vec3(.85,.938,1.015)*mix(.87,1.09,fb(W*2.4));
+    A*=1.+soilGrain(W.xz,soilPixel*(1.+distant*4.))*3.7;
+    A*=mix(vec3(1.),vec3(.93,.86,.81),smoothstep(.49,.72,fb(W*.7+2.)));
+  }
+  else if(vM==12){
+    // Preserve the original gravel at every zoom. vA.y is metres beyond its edge.
+    float soft=smoothstep(0.,2.5,vA.y)*smoothstep(9.,36.,length(uEye-vP));
+    n=normalize(mix(n,vec3(0.,1.,0.),.86*soft));
+    A=mix(A*mix(.82,1.14,fb(W*5.)),vec3(.55,.44,.35),soft*.8);
+  }
   else if(vM==10&&vA.x>=1.){
     // a band of small glass tile round the water's edge
     vec2 q=vec2(vA.x-1.,W.y+.2)/.066,g=abs(fract(q)-.5),c=floor(q); float w=max(fwidth(q.x),fwidth(q.y));
@@ -229,6 +322,7 @@ float ht(vec2 p){ vec2 q=p+vec2(vn(vec3(p*1.3,3.)),vn(vec3(p*1.3,8.)))*.5; retur
  *  is never the stone beside it. */
 float open(vec2 p,bool own){ float a=0.; for(int i=0;i<8;i++){ float t=float(i)*.7854; vec2 d=dug(p+vec2(cos(t),sin(t))*.14); a+=own?d.g:max(0.,d.r-d.g); } return smoothstep(.5,1.,a/8.); }
 void main(){
+  if(buried(uEye,vP)) discard;
   bool own=vA.x>.5; if(!own&&dug(vP.xz).g>.5) discard; float mid=open(vP.xz,own);
   vec2 w=vP.xz+uMid; float e=.01,h=ht(w); vec3 d=uEye-vP;
   vec3 n=normalize(vec3((h-ht(w+vec2(e,0)))/e*.022,1.,(h-ht(w+vec2(0,e)))/e*.022)),V=normalize(d);
@@ -279,7 +373,7 @@ float aloud(vec2 u){
  *  their own colours, and `uMix` of it over today's drawing. */
 export const OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}${SKY}
+in vec2 vU; uniform sampler2D uT,uB,uP,uPlain; uniform float uK,uAsp,uMix; uniform vec3 uSharp; out vec4 o;${HUSH}${ENVIRONMENT}
 // A picture with fewer pixels than the screen, its edges drawn up again:
 // never past its neighbours, so nothing rings.
 vec4 crisp(sampler2D s){
@@ -306,8 +400,9 @@ void main(){
   // shade leans violet, light leans gold
   l=lum(x); x+=vec3(.014,-.004,.040)*(1.-smoothstep(.05,.55,l)); x*=mix(vec3(1.),vec3(1.025,1.0,.955),smoothstep(.45,.95,l));
   float k=aloud(vU);
-  if(uDusk>0. && t.a*k<.9999)paper=mix(paper,firmament(vU)*(.56+.44*k),uDusk);
+  if(t.a*k<.9999)paper=landscape(vU,paper,k);
   x=mix(paper,x,clamp(t.a,0.,1.)*k)*(1.-pl.a*k)+pl.rgb*k; x*=1.-.20*smoothstep(.55,1.15,d);
+  x=lensFlare(x,vU,k,1.);
   if(uMix<1.) x=mix(texture(uPlain,vU).rgb,x,uMix);
   o=vec4(x+gr/190.,1.);
 }`;
@@ -334,13 +429,11 @@ void main(){
   }
   if(uEnd>1.5){ o.rgb=flatly(o.rgb/o.a,v); o.a=firm(o.a); o.rgb*=o.a; }
   else if(uEnd>.5) o.rgb=pencilled(o.rgb/o.a,q.xyz/q.w+uPenO,uPenM/abs(q.w),v)*o.a;
-  else {
-    highp vec3 day=o.rgb*mix(uDim,uLit,v);
-    if(uNight>0.){
-      highp vec3 lamps=lamplight(q.xyz/q.w,vec3(0.));
-      highp vec3 moon=o.rgb*vec3(.29,.40,.59)*(.78+.22*v)+vec3(.013,.026,.057)*o.a;
-      day=mix(day,moon+(o.rgb+.08*o.a)*lamps*.87,uNight);
-    }
-    o.rgb=day;
+  highp vec3 day=uEnd>.5?o.rgb:o.rgb*mix(uDim,uLit,v);
+  if(uNight>0.){
+    highp vec3 lamps=lamplight(q.xyz/q.w,vec3(0.));
+    highp vec3 moon=o.rgb*vec3(.29,.40,.59)*(.78+.22*v)+vec3(.013,.026,.057)*o.a;
+    day=mix(day,moon+(o.rgb+.08*o.a)*lamps*.87,uNight);
   }
+  o.rgb=day;
 }`;

@@ -21,6 +21,7 @@ export { drawable, GL_MODELS } from "./shrubs";
 
 /** The canvas camera, as `updateCam` leaves it: scene feet, CSS pixels. */
 export type GLView = {
+  openingAz?: number;
   walking?: boolean;
   eye: number[];
   rt: number[];

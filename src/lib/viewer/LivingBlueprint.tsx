@@ -1,6 +1,7 @@
 "use client";
 import { Footsteps } from "./footsteps";
 import { WalkCamera, SKY_LIMIT } from "./walk";
+import { smooth } from "./light/mesh";
 import { growTerra } from "../terra-models";
 import { growWhalesTongueAgave } from "./bodies/WhalesTongueAgave";
 import { growOctopusAgave } from "./bodies/OctopusAgave";
@@ -353,6 +354,7 @@ export function LivingBlueprint({
     cur: View;
     tgt: View;
     saved3d: Cam;
+    openingAz: number;
     walk?: WalkCamera | null;
     // A timed move between a flat plan and 3D, eased in and out, the
     // ground in the middle held at `hold` pixels a foot all the way.
@@ -529,7 +531,7 @@ export function LivingBlueprint({
     // the frame edge when you are centred on the bound. Zooming toward the
     // cursor obeys the same limit.
     const PAN_LIMIT = R * 0.9;
-    const V3D = { az: -30, el: 30, dist: R * 2.6, fov: 40 };
+    const V3D = { az: -30, el: onOpeningRef.current ? 10 : 30, dist: R * 2.6, fov: 40 };
     const VPLAN = { az: 0, el: 88.5, dist: R * 10.2, fov: 10 };
     // The camera lives OUTSIDE this effect. Editing a design hands down a new
     // `project`, which rebuilds `scene`, which re-runs this whole effect — and
@@ -540,6 +542,7 @@ export function LivingBlueprint({
         cur: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panY: 0, panZ: 0 },
         tgt: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panY: 0, panZ: 0 },
         saved3d: { ...V3D },
+        openingAz: V3D.az,
         growth: newGrowth(),
       };
     }
@@ -557,6 +560,7 @@ export function LivingBlueprint({
       cam.opened = true;
       const [sx, sz] = localToScene(scene, from.at[0], from.at[1]);
       const az = facing(from.north);
+      cam.openingAz = az;
       const flat: Tweened = {
         ...VPLAN,
         az,
@@ -623,7 +627,11 @@ export function LivingBlueprint({
       const { top, right } = beyondRef.current;
       const [x, y] = shiftRef.current.now;
       const k = 1 - cur.planT;
-      return [(W - right) / 2 + x * k, (H + top) / 2 - y * k, (H - top) / 2];
+      // Leave the opening skyline above the yard. Ease back to the usual
+      // framing for overhead editing and when tilting up to see the stars.
+      const horizon = onOpeningRef.current ? smooth(SKY_LIMIT, 10, cur.el) * (1 - smooth(10, 30, cur.el)) : 0;
+      const lift = y - (y + (H - top) * .105) * horizon;
+      return [(W - right) / 2 + x * k, (H + top) / 2 - lift * k, (H - top) / 2];
     };
     let [mx, my, half] = [0, 0, 0];
     /** The screen's pixels per CSS pixel, up to 2. */
@@ -6446,7 +6454,7 @@ export function LivingBlueprint({
       if (isLight(gl)) gl.rise(growing ? risenBy(growth, clock) : Infinity);
       // Its graphics card taken away, it's given a moment to come back: there's
       // nothing to see till then, rather than another drawing.
-      const glDrew = !!gl && (gl.draw({ walking: !!walk, eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t) || (isLight(gl) && gl.away));
+      const glDrew = !!gl && (gl.draw({ openingAz: cam.openingAz, walking: !!walk, eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t) || (isLight(gl) && gl.away));
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
       const lit = glDrew && isLight(gl) && (gl.lit || gl.away);
       if (lit !== litSaidRef.current) {
@@ -7218,11 +7226,11 @@ export function LivingBlueprint({
         }
       }
       tgt.panY = 0;
-      Object.assign(tgt, stateRef.current.mode === "plan" ? VPLAN : V3D);
+      cam.saved3d = { ...V3D, az: cam.openingAz };
+      Object.assign(tgt, stateRef.current.mode === "plan" ? VPLAN : cam.saved3d);
       tgt.zoom = 1;
       tgt.panX = 0;
       tgt.panZ = 0;
-      cam.saved3d = { ...V3D };
     };
     const walkKey = (e: KeyboardEvent) => {
       if (!walk) return;

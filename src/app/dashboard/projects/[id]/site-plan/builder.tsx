@@ -345,15 +345,14 @@ export function SitePlanBuilder({
   // the sheet showed and tilts down; back in 2D, it tilts up and fades,
   // and the sheet is under it on the same spot.
   const cam3d = useRef<CameraHandle>(null);
-  const [dayLook, setLook] = useLook();
+  const [look, setLook] = useLook();
   const [footsteps, setFootsteps] = useState(true);
   const [walkRequested, setWalk] = useState(false);
   const [night,setNight]=useState(false);
-  const look=night?"light":dayLook;
   // The browser can draw the lit view, so the themes: told once 3D is up.
   const [themed, setThemed] = useState(false);
   // What the bar is drawn in: the plan's is always the plain one.
-  const barLook = view === "3d" && themed ? look : "light";
+  const barLook = view === "3d" && themed && !night ? look : "light";
   // The rest of the page follows it, on the Design tab.
   const pageLook = layer === "design" ? barLook : "light";
   const marks = usePencilMarks(pageLook === "pencil");
@@ -1196,7 +1195,7 @@ export function SitePlanBuilder({
   // There's no Blueprint in 3D: that's back in 2D. Its theme's there instead,
   // where the browser can draw one; and the bar that's on its way out as the
   // panels go is left as it was.
-  const theme = themed && !night && <LookPicker look={look} onLook={setLook} inBar={!floating} />;
+  const theme = themed && <LookPicker look={look} onLook={setLook} inBar={!floating} />;
   const flat = layer !== "design" || view !== "3d" || (themed ? open : !in3d);
   const whereabouts =
     framing && empty ? (

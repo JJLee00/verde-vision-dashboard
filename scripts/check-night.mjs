@@ -42,7 +42,7 @@ console.log("PASS geometry, headset tilt, yaw, light groups and 100 fixtures");
 
 const view = { W: 1000, H: 600, focal: 800, rt: [1, 0, 0], up: [0, 1, 0], fw: [0, 0, -1] };
 const uniforms = {},
-  u = { uLens: "lens", uEvent: "event", uTimeSky: "time", uPatch: "patch" };
+  u = { uLens: "lens", uEvent: "event", uTimeSky: "time", uWind: "wind", uPatch: "patch" };
 const gl = {
   uniform1f: (k, v) => (uniforms[k] = v),
   uniform4f: (k, ...v) => (uniforms[k] = v),
@@ -53,6 +53,18 @@ const now = performance.now,
 let ms = 1000;
 try {
   performance.now = () => ms;
+  const day = skyClock();
+  day(gl, u, view, 0, false);
+  const dayLens = uniforms.lens;
+  const wind = uniforms.wind;
+  ms += 60000;
+  day(gl, u, view, 0, false);
+  assert(uniforms.wind > wind);
+  assert.equal(uniforms.event[3], -1);
+  day(gl, u, view, 0, true);
+  assert.equal(uniforms.wind, 0);
+  day(gl, u, view, 1, false);
+  assert.deepEqual(uniforms.lens, dayLens);
   assert.equal(events.at(-1)[1], 1);
   for (const [i, [name, threshold, duration]] of events.entries()) {
     const previous = events[i - 1]?.[1] ?? 0;

@@ -28,7 +28,7 @@ import * as PENCIL from "./pencil";
 import { filled, running, settled, stepsOf, STILL, wayOf, type Way } from "./rise";
 import * as GLSL from "./shaders";
 import type { XZ } from "./shape";
-import { buildHouses, buildingsOf, buildYard, FT, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
+import { buildHouses, buildingsOf, buildYard, FT, GROUND_Y, PHOTO_DEEP, PHOTO_SIZE, PHOTOS, PLANT_Y, WATER_Y, yardKeyOf, type LitYard, type YardSource } from "./yard";
 
 /** How the yard's drawn: in late light, in coloured pencil (pencil.ts), or
  *  in flat paint on a painted ground (desert.ts). */
@@ -51,7 +51,7 @@ const STYLES: Record<Styled, Style> = {
       main: [GLSL.MAIN_VS, PENCIL.pencilFS(PHOTOS.length)],
       water: [GLSL.WATER_VS, PENCIL.PENCIL_WATER_FS],
       line: [PENCIL.LINE_VS, PENCIL.LINE_FS],
-      out: [GLSL.QUAD, PENCIL.PENCIL_OUT_FS],
+      out: [GLSL.SOLAR_QUAD, PENCIL.PENCIL_OUT_FS],
     },
     ending: 1,
     base: false,
@@ -60,7 +60,7 @@ const STYLES: Record<Styled, Style> = {
     shaders: {
       main: [GLSL.MAIN_VS, DESERT.desertFS()],
       water: [GLSL.WATER_VS, DESERT.DESERT_WATER_FS],
-      out: [GLSL.QUAD, DESERT.DESERT_OUT_FS],
+      out: [GLSL.SOLAR_QUAD, DESERT.DESERT_OUT_FS],
     },
     ending: 2,
     base: true,
@@ -105,10 +105,14 @@ export const isLight = (l: GLLayer | null | undefined): l is LightLayer => !!l &
 
 /** The sun, low in the west-south-west (the scene is north-up, z south):
  *  a winter afternoon in Phoenix. */
-const SUN: V3 = (() => {
+function sunDirection(elevationDegrees: number): V3 {
   const a = (-65 * Math.PI) / 180;
-  return norm([Math.sin(a) * 0.84, 0.545, Math.cos(a) * 0.84]);
-})();
+  const elevation = elevationDegrees * Math.PI / 180;
+  return norm([Math.sin(a), Math.tan(elevation), Math.cos(a)]);
+}
+// Lower only the visible disc and lens flare. Keep the yard's light and shadows fixed.
+const SUN = sunDirection(26);
+const SKY_SUN = sunDirection(19.5);
 const SUN_C = [5.0, 3.35, 1.86];
 /** What sun and shade do to a plant's own colours. */
 const LIT = [1.06, 0.985, 0.85];
@@ -309,7 +313,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     fall: [GLSL.WATER_VS, GLSL.FALL_FS],
     down: [GLSL.QUAD, GLSL.DOWN_FS],
     blur: [GLSL.QUAD, GLSL.BLUR_FS],
-    out: [GLSL.QUAD, GLSL.OUT_FS],
+    out: [GLSL.SOLAR_QUAD, GLSL.OUT_FS],
   } as const;
   type Shared = Record<keyof typeof SHARED, Prog>;
   type Late = Record<keyof typeof LATE, Prog>;
@@ -489,7 +493,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     const eye: V3 = [(v.eye[0] - mid[0]) * FT, v.eye[1] * FT, (v.eye[2] - mid[1]) * FT];
     const [x, y, z] = [v.rt, v.up, v.fw.map((q) => -q)];
     const [sx, sy] = [(2 * v.focal) / v.W, (2 * v.focal) / v.H];
-    const size = stage?.yard ? Math.hypot(stage.yard.reach / 0.86, 10) : 60;
+    const size = stage?.yard ? Math.hypot(stage.yard.groundRadius, 10) : 60;
     const away = Math.hypot(...eye);
     // Keep the eye fixed so subpixel sampling smooths edges at every depth.
     let ox = k > 0 ? ((halton(k, 2) - 0.5) * 2) / w : 0;
@@ -621,6 +625,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     };
 
     /* paving photos */
+    const soilPhoto = PHOTOS.indexOf("yard_dg");
     const photos = gl.createTexture()!;
     const at = new Map<number, number>();
     const have = new Float32Array(PHOTOS.length * 4);
@@ -791,12 +796,12 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       }
       gl.bindVertexArray(vao);
       for (const k of list) {
-        let [a, b] = [0, place[k].ni];
-        // Only late light has gravel and the plan's lines.
-        if (own && k === "fine") [a, b] = own.base ? [0, 0] : yard!.grass;
-        if (own?.base && k === "ground") b = yard!.paved;
-        if (own?.base && k === "roofs") b = 0;
-        if (b > a) gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, (place[k].i0 + a) * 4);
+        let count = place[k].ni;
+        // Keep the painted bands clear. Pencil retains gravel and grass.
+        if (own && k === "fine") count = own.base ? 0 : yard!.grass[1];
+        if (own?.base && k === "ground") count = yard!.paved;
+        if (own?.base && k === "roofs") count = 0;
+        if (count > 0) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, place[k].i0 * 4);
       }
     };
 
@@ -1154,6 +1159,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.activeTexture(gl.TEXTURE8);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos);
       gl.uniform1i(u.uPhoto, 8);
+      gl.uniform1f(u.uSoilSlot, have[soilPhoto * 4]);
       gl.uniform4fv(u.uPh, have);
       gl.uniform1f(u.uGround, 1);
       if (ground) drawParts(["ground"], { closing: whole });
@@ -1184,6 +1190,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const flow = clock === STILL ? 1 : running(clock);
       gl.useProgram(pen.water.p);
       const u = pen.water.u;
+      gl.uniform3fv(u.uEye, c.e);
+      gl.uniform1f(u.uNight, lighting.mix);
       gl.uniformMatrix4fv(u.uVP, false, c.vp);
       gl.uniform2fv(u.uMid, uMid());
       if (u.uPx) gl.uniform1f(u.uPx, px);
@@ -1305,6 +1313,19 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform2f(u.uPage, now!.view.W, now!.view.H);
       hushed.due = false;
     };
+    const environment = (u: Progs["out"]["u"]) => {
+      const az = ((now!.view.openingAz ?? -30) * Math.PI) / 180;
+      gl.uniform2f(u.uRange, -Math.sin(az), -Math.cos(az));
+      gl.activeTexture(gl.TEXTURE8);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos);
+      gl.uniform1i(u.uPhoto, 8);
+      gl.uniform1f(u.uSoilSlot, have[soilPhoto * 4]);
+      gl.uniform3fv(u.uSkySun, SKY_SUN);
+      const { eye, focal, H: height } = now!.view;
+      gl.uniform4f(u.uSoil, eye[0] * FT, eye[1] * FT - GROUND_Y, eye[2] * FT, focal / (height * 1.32));
+      meteor=!!sky(gl,u,now!.view,lighting.mix,reduced.matches);
+      lastSky=performance.now();
+    };
     /** Another look's own page, with the yard on it. */
     const showStyled = (pen: Progs, T: Target, t: WebGLTexture, p: WebGLTexture, k: number, amount: number) => {
       const { view } = now!;
@@ -1318,6 +1339,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1f(u.uK, k);
       gl.uniform1f(u.uMix, amount);
       hush(u);
+      environment(u);
       if (u.uPx) gl.uniform1f(u.uPx, W / view.W);
       if (u.uRes) gl.uniform2f(u.uRes, W, H);
       gl.uniform3f(u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
@@ -1362,8 +1384,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       gl.uniform1f(P.out.u.uAsp, W / H);
       gl.uniform1f(P.out.u.uMix, amount);
       hush(P.out.u);
-      meteor=!!sky(gl,P.out.u,now!.view,lighting.mix,reduced.matches);
-      lastSky=performance.now();
+      environment(P.out.u);
       gl.uniform3f(P.out.u.uSharp, 1 / T.w, 1 / T.h, T.quick && T.w < W * 0.98 ? 0.35 : 0);
       quad();
     };
@@ -1451,7 +1472,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         deepest = 0;
         for (let i = 1; i < y.pools.nv * 3; i += 3) deepest = Math.max(deepest, -y.pools.p[i]);
         put({ ground: y.ground, fine: y.fine, pools: y.pools });
-        wantPhotos(y.photos);
+        wantPhotos(new Set([...y.photos, soilPhoto]));
       },
       setHouses(h: { walls?: Mesh; roofs?: Mesh }) {
         put(h);
@@ -1879,8 +1900,11 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gettingReady();
         return true;
       }
-      const animate = lighting.mix > 0 && (!reduced.matches || preview) && !document.hidden &&
-        performance.now() - lastSky >= (meteor ? 15 : 80);
+      // Skip cloud redraws when even the top ray points below the horizon.
+      const view = now!.view;
+      const skyVisible = lighting.mix > 0 || view.fw[1] + view.up[1] * (view.mid?.[1] ?? view.H / 2) / (1.32 * view.H) > 0;
+      const animate = skyVisible && (!reduced.matches || (lighting.mix > 0 && preview)) && !document.hidden &&
+        performance.now() - lastSky >= (meteor ? 15 : lighting.mix > 0 ? 80 : 200);
       if (resting && (hushed.due || animate)) {
         // The same picture, with more or less of it under the words.
         stage!.showFull(1);

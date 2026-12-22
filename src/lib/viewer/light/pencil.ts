@@ -13,7 +13,7 @@ import { roofEdges, wallTop, type Building } from "./house";
 import { add, mul, type V3 } from "./mesh";
 import { PAPER, rgb } from "./pencil-plant";
 import { buildingAt, COPING_AT, stepsOf, wayOf } from "./rise";
-import { HEAD, HUSH, MASK, SHADOW } from "./shaders";
+import { ENVIRONMENT, HEAD, HUSH, ILLUSTRATION, MASK, SHADOW } from "./shaders";
 import type { XZ } from "./shape";
 import type { LitYard } from "./yard";
 
@@ -156,15 +156,16 @@ const vec3 D_WALL=vec3(.643,.416,.643), D_ROOF=vec3(.28,.12,.953), D_LAND=vec3(.
 
 /** The yard itself, with the lit yard's own corners (`MAIN_VS`). `photos` is
  *  how many paving photos there are. */
-export const pencilFS = (photos: number) => HEAD + MASK + SHADOW + `
+export const pencilFS = (photos: number) => HEAD + MASK + SHADOW + ILLUSTRATION + `
 in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid; uniform float uClip,uGround;
-uniform sampler2DArray uPhoto; uniform vec4 uPh[${photos}];
+uniform vec4 uPh[${photos}];
 out vec4 o;
 ${HAND}${WAYS}
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 vec3 vivid(vec3 c,float k){ float l=lum(c); return clamp(l+(c-l)*k,0.,1.); }
 void main(){
+  if(vM==10 && buried(uEye,vP)) discard;
   if(uGround>.5){ vec2 d=dug(vP.xz); if(max(d.r,d.g)>.5) discard; }
   vec3 N=normalize(vN),V=normalize(uEye-vP),L=uSun,W=vec3(vR.x+uMid.x,vR.y,vR.z+uMid.y);
   if(dot(N,V)<-.15) N=-N;
@@ -179,7 +180,8 @@ void main(){
   vec3 A=pow(vC,vec3(1./2.2)),c=PAPER; float a=1.,broad=vn(W*.42+5.)*.65+vn(W*1.3+2.)*.35;
   float uL=dot(B,D_LAND),uO=dot(B,D_OVER);
   if(vM==0||vM==12){
-    float f=1.-smoothstep(0.,1.,vA.x+(broad-.5)*.7); f*=f; a=smoothstep(0.,.25,f);
+    float f=1.-smoothstep(0.,1.,vA.x+(broad-.5)*.35); a=f;
+    c=mix(PAPER,vec3(.884,.738,.594),.72)+soilGrain(W.xz,m)*.58;
     lay(c,${rgb("#cf9467")},strokes(uL,W,m,4.2,f*(.20+.34*broad),1.,tt));
     lay(c,${rgb("#b9724c")},strokes(uO,W,m,4.8,f*.30*smoothstep(.30,1.05,broad+.12),2.,tt));
     lay(c,${rgb("#7b5a6b")},strokes(uL,W,m,2.9,f*dark*.86,3.,tt));
@@ -230,21 +232,23 @@ void main(){
     vec3 q=vM==9?mix(A,${rgb("#8c4a30")},.6):vivid(A,1.25);
     lay(c,q,strokes(dot(B,D_WALL),W,m,vM==3?4.2:2.4,vM==3?.16+(1.-lum(A))*.5:.86,61.,tt)); lay(c,${rgb("#4a3b4d")},strokes(uL,W,m,3.,dark*.5,62.,tt));
   }
-  o=vec4(c*a,a);
+  if(vM==12) c=mix(A*(.67+.39*nl),c,.25+.65*smoothstep(0.,2.5,vA.y)*smoothstep(9.,36.,length(uEye-vP)));
+  o=vec4(afterDark(c,vP,N)*a,a);
 }`;
 
 /** The water's surface, over the pool that's been drawn under it; and, with
  *  `uFlow` from 0 up, what runs down a spillway. */
 export const PENCIL_WATER_FS = HEAD + MASK + SHADOW + `
-in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid; uniform float uFlow; out vec4 o;
+in vec3 vP,vC; in vec2 vA; uniform vec3 uEye; uniform vec2 uMid; uniform float uFlow,uNight; out vec4 o;
 ${HAND}${WAYS}
 void main(){
+  if(buried(uEye,vP)) discard;
   bool own=vA.x>.5; if(uFlow<0.&&!own&&dug(vP.xz).g>.5) discard;
   vec3 W=vec3(vP.x+uMid.x,vP.y,vP.z+uMid.y),B=W+(vec3(vn(W*1.6),0.,vn(W*1.6+9.))-.5)*.16; float m=max(length(dFdx(W)),length(dFdy(W))),tt=tooth(W,m);
   float s=sunAt(vP+vec3(0.,.03,0.),.05),k=strokes(dot(B,D_LAND),W,m,3.6,uFlow<0.?.40+(1.-s)*.2:.2,71.,tt),
     glint=smoothstep(.66,.84,vn(vec3(dot(B.xz,vec2(.933,-.36))*.55,dot(B.xz,vec2(.36,.933))*2.6,2.)))*s;
   vec3 c=mix(${rgb("#4c96a6")},PAPER*1.03,glint*.8); float a=max(k,glint*.7)*(uFlow<0.?1.:uFlow);
-  o=vec4(c*a,a);
+  o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight)*a,a);
 }`;
 
 export const LINE_VS = HEAD + `
@@ -287,7 +291,7 @@ export const PENCIL_OUT_FS = `#version 300 es
 precision highp float; precision highp sampler2D; precision highp sampler3D;
 in vec2 vU; uniform sampler3D uNz; uniform sampler2D uT,uP,uPlain;
 float vn(vec3 p){ vec3 i=floor(p), f=p-i; f=f*f*(3.-2.*f); return textureLod(uNz,(i+f+.5)/32.,0.).r; }
- uniform float uK,uMix; uniform vec2 uRes; uniform vec3 uSharp; uniform float uPx; out vec4 o;${HUSH}
+ uniform float uK,uMix; uniform vec2 uRes; uniform vec3 uSharp; uniform float uPx; out vec4 o;${HUSH}${ENVIRONMENT}
 const vec3 PAPER=${rgb(PAPER)};
 vec4 crisp(sampler2D s){
   vec4 c=texture(s,vU); if(uSharp.z<=0.) return c;
@@ -296,11 +300,13 @@ vec4 crisp(sampler2D s){
 }
 void main(){
   vec4 t=crisp(uT)/uK,p=crisp(uP)/uK; vec2 px=vU*uRes; vec3 c=PAPER; float q=aloud(vU); t*=q; p*=q;
+  if(t.a<.9999) c=landscape(vU,PAPER,q);
   c=c*(1.-clamp(t.a,0.,1.))+t.rgb; c=c*(1.-p.a)+p.rgb;
   // the sheet itself: uneven, and faintly fibrous
   vec2 s=px/uPx; float cloud=vn(vec3(s/420.,1.))*.6+vn(vec3(s/170.,5.))*.4,fibre=vn(vec3(s.x/26.,s.y/3.2,9.))*.6+vn(vec3(s.x/5.,s.y/2.1,2.))*.4;
   c*=mix(vec3(.972,.962,.938),vec3(1.022,1.020,1.014),cloud)*(1.+(fibre-.5)*.030);
   c*=1.-.07*smoothstep(.55,1.2,length((vU-.5)*vec2(uRes.x/uRes.y,1.)));
+  c=lensFlare(c,vU,q,.52);
   if(uMix<1.) c=mix(texture(uPlain,vU).rgb,c,uMix);
   o=vec4(c+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.,1.);
 }`;
