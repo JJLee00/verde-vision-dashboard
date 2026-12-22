@@ -1,3 +1,4 @@
+import { SkyPreview } from "./sky-preview";
 import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -32,6 +33,7 @@ export default async function SitePlanPage({
     // ?yard=1: made on the headset. ?new=1: nothing yet, at the start.
     // ?full=1: planted in masses. ?furniture=1: every piece of furniture.
     const q = await searchParams;
+    if (q.sky === "1") return <SkyPreview project={lightingFixture(12)} />;
     if (q.yard || q.lights) {
       const sample = q.lights ? lightingFixture(q.lights === "100" ? 100 : 12) : FIXTURE_PROJECT;
       const yard = yardPlan(sample);

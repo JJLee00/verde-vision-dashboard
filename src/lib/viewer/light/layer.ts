@@ -415,7 +415,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let H = 0;
   let ease = Math.max(small || SMALL.test(gpu) ? 2 : 0, keptEase(gpu));
   let lite = EASE[ease].lite;
-  const sky=skyClock();
+  const preview = process.env.NODE_ENV === "development" ? cv.closest<HTMLElement>("[data-sky-preview]") : null;
+  const sky=skyClock(preview);
   let meteor=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   let lighting = lightsFor([], [0, 0], [0, 0]);
@@ -1882,7 +1883,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         gettingReady();
         return true;
       }
-      const animate = lighting.mix > 0 && !reduced.matches && !document.hidden &&
+      const animate = lighting.mix > 0 && (!reduced.matches || preview) && !document.hidden &&
         performance.now() - lastSky >= (meteor ? 15 : 80);
       if (resting && (hushed.due || animate)) {
         // The same picture, with more or less of it under the words.

@@ -10,7 +10,8 @@ export const events = [
   ["supernova", 1, 5.8],
 ] as const;
 
-export function skyClock() {
+export function skyClock(preview?: HTMLElement | null) {
+  let lastTrigger = "";
   let next = 0,
     start = 0,
     kind = -1,
@@ -33,19 +34,26 @@ export function skyClock() {
     }
     const t = performance.now() / 1000;
     if (!next) next = t + 10 + Math.random() * 18;
-    if (t >= next && !still) {
+    const trigger = preview?.dataset.trigger ?? "";
+    const requested = Number(trigger.split(":")[0]);
+    if (preview ? trigger && trigger !== lastTrigger && events[requested] : t >= next && !still) {
+      lastTrigger = trigger;
       const roll = Math.random();
-      kind = events.findIndex((e) => roll < e[1]);
+      kind = preview ? requested : events.findIndex((e) => roll < e[1]);
       start = t;
       next = t + 24 + Math.random() * 55;
       // Freeze the world-space patch of sky where this event started.
       frame.set([...view.rt, ...view.up, ...view.fw]);
-      const sign = Math.random() < 0.5 ? -1 : 1;
+      const sign = preview ? 1 : Math.random() < 0.5 ? -1 : 1;
       x = (0.5 - sign * (0.13 + Math.random() * 0.14)) * view.W;
       y = (0.065 + 0.075 * Math.random()) * view.H;
+      if (preview) {
+        x = (kind === 5 ? 0.5 : 0.32) * view.W;
+        y = 0.12 * view.H;
+      }
       drift = (sign * Math.min(view.W * 0.36, view.H * 0.61)) / view.focal;
     }
-    if (still || (kind >= 0 && t - start > events[kind][2])) kind = -1;
+    if ((still && !preview) || (kind >= 0 && t - start > events[kind][2])) kind = -1;
     const [mx, my] = view.mid ?? [view.W / 2, view.H / 2];
     gl.uniformMatrix3fv(u.uStars, false, [...view.rt, ...view.up, ...view.fw]);
     gl.uniform4f(u.uLens, view.W / view.focal, view.H / view.focal, mx / view.focal, (view.H - my) / view.focal);
