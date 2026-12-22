@@ -42,7 +42,7 @@ console.log("PASS geometry, headset tilt, yaw, light groups and 100 fixtures");
 
 const view = { W: 1000, H: 600, focal: 800, rt: [1, 0, 0], up: [0, 1, 0], fw: [0, 0, -1] };
 const uniforms = {},
-  u = { uEvent: "event", uTimeSky: "time", uPatch: "patch" };
+  u = { uLens: "lens", uEvent: "event", uTimeSky: "time", uPatch: "patch" };
 const gl = {
   uniform1f: (k, v) => (uniforms[k] = v),
   uniform4f: (k, ...v) => (uniforms[k] = v),
@@ -64,7 +64,10 @@ try {
     ms += 30000;
     tick(gl, u, view, 1, false);
     assert.equal(uniforms.event[3], i, name);
-    const patch = uniforms.patch;
+    const { patch, lens, event } = uniforms;
+    tick(gl, u, { ...view, focal: view.focal * 10 }, 1, false);
+    assert.deepEqual(uniforms.lens, lens, "yard zoom keeps the sky field of view");
+    assert.deepEqual(uniforms.event, event, "yard zoom keeps the event in place");
     ms += duration * 500;
     tick(gl, u, { ...view, fw: [1, 0, 0], rt: [0, 0, 1] }, 1, false);
     assert.deepEqual(uniforms.patch, patch);
@@ -81,3 +84,66 @@ try {
   Math.random = random;
 }
 console.log("PASS all six event tiers, camera anchoring, lifetime and reduced motion");
+
+const { WalkCamera } = await load.import("../src/lib/viewer/walk.ts");
+const walker = new WalkCamera(0, 0, 20, 0);
+walker.keys.add("arrowright");
+walker.keys.add("arrowup");
+for (let i = 0; i < 60; i++) walker.step(1 / 60);
+assert.equal(walker.z, 17);
+assert.equal(walker.x, 0);
+assert(Math.abs(walker.az + 120) < 1e-6 && Math.abs(walker.pitch + 78) < 1e-6);
+assert(!walker.bob);
+walker.stop();
+walker.az = 0;
+walker.keys.add("w");
+for (let i = 0; i < 60; i++) walker.step(1 / 60);
+assert(walker.z > 7 && walker.z < 7.5);
+assert(Math.abs(walker.bob) > 0 && Math.abs(walker.bob) <= .048);
+walker.keys.clear();
+for (let i = 0; i < 90; i++) walker.step(1 / 60);
+assert(!walker.bob);
+walker.keys.add("w");
+walker.keys.add("d");
+const z = walker.z;
+walker.step(.05, true);
+assert(Math.abs(Math.hypot(walker.x, walker.z - z) - .5) < 1e-6);
+assert(!walker.bob && !walker.sway && !walker.roll);
+walker.stop();
+walker.look(-300, 1000);
+assert.equal(walker.az, 90);
+assert.equal(walker.pitch, 82);
+walker.keys.add("w");
+for (let i = 0; i < 200; i++) walker.step(.05);
+assert.equal(walker.x, -27);
+console.log("PASS walk, independent look, stride, reduced motion and limits");
+
+const pose = new WalkCamera(0, 0, 20, 0);
+pose.look(120, 40);
+const beforeEdit = [pose.x, pose.z, pose.az, pose.pitch];
+pose.recenter(3, 5, 22, 0);
+assert.deepEqual([pose.x, pose.z, pose.az, pose.pitch], beforeEdit);
+console.log("PASS walk position and heading survive design edits");
+
+const jumping = new WalkCamera(0, 0, 80, 0);
+jumping.keys.add("w");
+jumping.jump();
+let peak = 0;
+const contacts = [];
+for (let i = 0; i < 56; i++) {
+  if (i === 12) jumping.jump();
+  const sound = jumping.step(1 / 60);
+  peak = Math.max(peak, jumping.lift);
+  if (jumping.lift) assert(!sound && !jumping.bob && !jumping.sway);
+  if (sound) contacts.push(sound);
+}
+assert(peak > 3 && peak < 3.1 && jumping.lift === 0);
+assert.deepEqual(contacts, ["landing"]);
+for (let i = 0; i < 60; i++) {
+  const sound = jumping.step(1 / 60);
+  if (sound) contacts.push(sound);
+}
+assert.deepEqual(contacts, ["landing", "step", "step"]);
+jumping.stop();
+for (let i = 0; i < 60; i++) assert.equal(jumping.step(1 / 60), undefined);
+console.log("PASS jump arc, single landing, silent airtime and stride contacts");

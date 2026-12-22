@@ -420,7 +420,16 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   let meteor=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   let lighting = lightsFor([], [0, 0], [0, 0]);
-  let targetNight = 0, lastSky = 0, lastChange = 0;
+  let targetNight = 0, lastSky = 0, lastChange = 0, dusk = 0;
+  // Keep the phase when reversing, including while the camera is moving.
+  const advanceDusk = () => {
+    if (dusk === targetNight) return;
+    const time = performance.now();
+    const step = reduced.matches ? 1 : Math.min(1, (time - lastChange) / 1550);
+    lastChange = time;
+    dusk = targetNight ? Math.min(1, dusk + step) : Math.max(0, dusk - step);
+    lighting.mix = dusk * dusk * (3 - 2 * dusk);
+  };
   let now: { view: GLView; yard: GLYard; plants: GLPlant[]; bodyA: number } | null = null;
   let turned: GLPlant[] = [];
   let viewKey = "";
@@ -487,7 +496,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     let e = eye;
     let [ox, oy] = [0, 0];
     if (k > 0) {
-      const r = sharp ? 0 : Math.sqrt(halton(k, 5)) * 0.0035 * far * Math.min(1, (v.H / v.focal) * 0.9);
+      const r = sharp || v.walking ? 0 : Math.sqrt(halton(k, 5)) * 0.0035 * far * Math.min(1, (v.H / v.focal) * 0.9);
       const t = halton(k, 7) * 2 * Math.PI;
       const [lx, ly] = [Math.cos(t) * r, Math.sin(t) * r];
       e = eye.map((q, i) => q + x[i] * lx + y[i] * ly);
@@ -1825,6 +1834,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const seen = plants.map((p) => `${+p.gold}${+p.picked}${p.lw}`).join() + JSON.stringify(yard === now?.yard ? "" : [yard.boundary, yard.removals]);
       const changed = { view: v !== viewKey, body: body !== bodyKey, seen: seen !== seenKey || yard !== now?.yard };
       now = { view, yard, plants, bodyA };
+      if (changed.view) advanceDusk();
       if (changed.body || dirty || (changed.view && lighting.count === lighting.lamps.length / 4)) {
         const mix=lighting.mix;
         lighting=lightsFor(plants,mid,view.eye);
@@ -1869,10 +1879,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         return true;
       }
       if(lighting.mix!==targetNight && stage && !dirty && amount()>=1 && !awaited()){
-        const time=performance.now();
-        const step=reduced.matches?1:Math.min(1,(time-lastChange)/560);
-        lastChange=time;
-        lighting.mix=targetNight?Math.min(1,lighting.mix+step):Math.max(0,lighting.mix-step);
+        advanceDusk();
         n=0;
         return picture();
       }

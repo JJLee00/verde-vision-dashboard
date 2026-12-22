@@ -21,6 +21,7 @@ export { drawable, GL_MODELS } from "./shrubs";
 
 /** The canvas camera, as `updateCam` leaves it: scene feet, CSS pixels. */
 export type GLView = {
+  walking?: boolean;
   eye: number[];
   rt: number[];
   up: number[];
@@ -2007,7 +2008,11 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
             const fr = placed.frame?.(cam);
             if (fr?.show === false) return;
             const opA = pa * (fr?.alpha ?? 1);
-            const lj = placed.local ? localJ(placed.local) : null;
+            // At eye level the near and far edges of a leaf can be several
+            // feet apart in depth. Project the actual vertices and stroke
+            // endpoints, bypassing the plan illustration's affine map.
+            const perspective = view.walking && (op.kind === "tris" || op.kind === "strokes");
+            const lj = placed.local && !perspective ? localJ(placed.local) : null;
             const setLocal = (pr: { u: Uniforms }) => {
               gl.uniform1f(pr.u.uLocal, lj ? 1 : 0);
               if (lj) gl.uniformMatrix3x2fv(pr.u.uLJ, false, lj);
@@ -2025,7 +2030,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
               gl.uniform4f(fill.u.uLine, 0, 0, 0, 0);
               gl.uniform1f(fill.u.uA, opA);
               gl.uniform1f(fill.u.uBias, op.bias ?? 0);
-              gl.uniform1f(fill.u.uFlat, op.flat ? 1 : 0);
+              gl.uniform1f(fill.u.uFlat, op.flat && !perspective ? 1 : 0);
               setLocal(fill);
               gl.depthMask(op.depth);
               const off = op.depth ? (op.offset ?? 1) : 0;
@@ -2066,7 +2071,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
               gl.uniform1f(stroke.u.uBias, op.bias ?? 0);
               gl.uniform1f(stroke.u.uCull, op.cull ?? 0);
               gl.uniform1f(stroke.u.uWBias, op.wbias ?? 0);
-              gl.uniform1f(stroke.u.uFlat, op.flat ? 1 : 0);
+              gl.uniform1f(stroke.u.uFlat, op.flat && !perspective ? 1 : 0);
               gl.uniform1f(stroke.u.uAtK, op.atK ? 1 : 0);
               setLocal(stroke);
               gl.uniform1f(stroke.u.uA, opA);

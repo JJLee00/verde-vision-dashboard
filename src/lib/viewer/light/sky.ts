@@ -32,6 +32,9 @@ export function skyClock(preview?: HTMLElement | null) {
       kind = -1;
       return;
     }
+    // Treat yard zoom like moving closer. Orbit still turns the sky, but
+    // the distant stars and meteor trails keep a fixed angular scale.
+    const skyFocal = view.H * 1.32;
     const t = performance.now() / 1000;
     if (!next) next = t + 10 + Math.random() * 18;
     const trigger = preview?.dataset.trigger ?? "";
@@ -51,15 +54,15 @@ export function skyClock(preview?: HTMLElement | null) {
         x = (kind === 5 ? 0.5 : 0.32) * view.W;
         y = 0.12 * view.H;
       }
-      drift = (sign * Math.min(view.W * 0.36, view.H * 0.61)) / view.focal;
+      drift = (sign * Math.min(view.W * 0.36, view.H * 0.61)) / skyFocal;
     }
     if ((still && !preview) || (kind >= 0 && t - start > events[kind][2])) kind = -1;
     const [mx, my] = view.mid ?? [view.W / 2, view.H / 2];
     gl.uniformMatrix3fv(u.uStars, false, [...view.rt, ...view.up, ...view.fw]);
-    gl.uniform4f(u.uLens, view.W / view.focal, view.H / view.focal, mx / view.focal, (view.H - my) / view.focal);
+    gl.uniform4f(u.uLens, view.W / skyFocal, view.H / skyFocal, mx / skyFocal, (view.H - my) / skyFocal);
     gl.uniform1f(u.uTimeSky, still ? 0 : t % 3600);
     gl.uniformMatrix3fv(u.uPatch, false, frame);
-    gl.uniform4f(u.uEvent, (x - mx) / view.focal, (my - y) / view.focal, drift, kind);
+    gl.uniform4f(u.uEvent, (x - mx) / skyFocal, (my - y) / skyFocal, drift, kind);
     gl.uniform1f(u.uAge, kind < 0 ? 0 : (t - start) / events[kind][2]);
     return kind >= 0;
   };
@@ -84,7 +87,7 @@ vec3 stars(vec3 dir,float scale,float px){
   vec3 v=(fract(p)-.2-.6*r)/(px*scale);
   float m=fract(r.z*357.1),power=m*m*m*m;
   float d=dot(v,v), core=exp(-d/(.42+.65*power));
-  float pulse=1.+(.12+.29*r.x)*sin(r.x*377.+uTimeSky*(.63+1.7*r.y));
+  float pulse=1.+(.07+.24*r.x)*sin(r.x*377.+uTimeSky*(.63+1.7*r.y));
   return mix(vec3(.64,.79,1.),vec3(1.,.88,.69),r.y*r.y)*
     (core*(.44+1.07*power)+.085*power*exp(-d*.115))*pulse;
 }
@@ -141,11 +144,13 @@ vec3 firmament(vec2 uv){
     a=mat2(1.63,1.24,-1.24,1.63)*a+2.7;
     amp*=.53;
   }
-  float band=field.y+.049*sin(field.x*5.)+.12*(dust-.5);
+  float band=field.y-.06+.049*sin(field.x*5.)+.12*(dust-.5);
   float milk=exp(-band*band*77.)*(.20+3.15*dust*dust)*(1.-.55*exp(-1200.*band*band));
-  sky+=mix(vec3(.055,.10,.195),vec3(.18,.109,.186),dust)*milk+vec3(.027,.038,.066)*dust;
-  float visibility=smoothstep(.19,.78,uv.y);
-  sky+=visibility*(stars(dir,65.,px)+stars(dir,128.,px)*(.29+.52*milk)+transient(dir,px));
+  // Keep the yard's feathered edges and foreground clear of sky detail.
+  // Looking up reveals the sky all the way to the bottom of the frame.
+  float visibility=max(smoothstep(.53,.81,uv.y),smoothstep(.015,.18,dir.y));
+  sky+=visibility*(mix(vec3(.055,.10,.195),vec3(.18,.109,.186),dust)*milk+vec3(.027,.038,.066)*dust);
+  sky+=smoothstep(.42,.97,uDusk)*visibility*(stars(dir,76.,px)+stars(dir,144.,px)*(.36+.52*milk)+transient(dir,px));
   return sky;
 }
 `;

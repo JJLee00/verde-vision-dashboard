@@ -346,6 +346,8 @@ export function SitePlanBuilder({
   // and the sheet is under it on the same spot.
   const cam3d = useRef<CameraHandle>(null);
   const [dayLook, setLook] = useLook();
+  const [footsteps, setFootsteps] = useState(true);
+  const [walkRequested, setWalk] = useState(false);
   const [night,setNight]=useState(false);
   const look=night?"light":dayLook;
   // The browser can draw the lit view, so the themes: told once 3D is up.
@@ -656,6 +658,7 @@ export function SitePlanBuilder({
 
   function changeView(v: "plan" | "3d") {
     if (v === view) return;
+    setWalk(false);
     setHouseOn(null);
     if (v === "3d") {
       // The 3D view plants and picks; shapes and lengths are the plan's.
@@ -987,6 +990,7 @@ export function SitePlanBuilder({
   // Once the view's on its way in: till then it's the flat sheet there.
   const bare = open && layer === "design" && view === "3d" && themed;
   const floating = bare && in3d;
+  const walking = walkRequested && floating && !leaving3d;
   const spread = open ? beyond : null;
   // The yard's in the middle of the page, as the bar is.
   const aside = open && themed ? beyond.right / 2 : 0;
@@ -1004,10 +1008,16 @@ export function SitePlanBuilder({
   // down and Delete takes the picked plant — on the plan, the sheet's own
   // keys look after one plant.
   useEffect(() => {
-    if (layer !== "design" || !designEditable) return;
+    if (layer !== "design" || (!designEditable && !walking)) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.defaultPrevented || document.querySelector("dialog[open], [role=dialog][aria-modal=true]")) return;
+      if (walking && e.key === "Escape" && tool === "select" && !houseOn && !selected && !chosen.length) {
+        setWalk(false);
+        return;
+      }
+      if (!designEditable) return;
       const here = chosen.length > 0 && (group.length > 0 || view === "3d");
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d" && here) {
         e.preventDefault();
@@ -1044,6 +1054,7 @@ export function SitePlanBuilder({
       if (e.key === "Escape") {
         if (tool !== "select") onTool("select");
         else if (houseOn && (houseOn.adding || openingOn != null)) setHouseOn({ ...houseOn, adding: null, opening: null });
+        else if (houseOn) setHouseOn(null);
         else setSelected(null);
       }
     };
@@ -1288,10 +1299,12 @@ export function SitePlanBuilder({
   /** What can be done in the 3D view. */
   const hint = planting
     ? `Click the ground to plant ${planting.plant.name} — again for each one. Esc when you're done.`
+    : walking
+      ? "WASD to move · Arrows or drag to look · Space to jump · Esc to exit"
     : !designing3d
       ? "Look around: drag to orbit, shift-drag to pan, scroll to zoom."
       : floating
-        ? "Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant or a building to change it."
+        ? "Drag to orbit, right-drag to pan, scroll to zoom. Double-click a plant to focus or empty space to reset."
         : `Drag to orbit, shift-drag to pan, scroll to zoom. Click a plant to pick it, then drag it to move it; shift-click to pick several.${
             housesUp && doc.features.some((f) => BUILDINGS.includes(f.type)) ? " Click a building for its roof, doors and windows." : ""
           }`;
@@ -1453,6 +1466,28 @@ export function SitePlanBuilder({
             {view==="3d" && themed && <div className="ml-2">
               <NightButton night={night} toggle={()=>setNight(!night)} />
             </div>}
+            {floating && !pe.open && !leaving3d && (
+              <button type="button" aria-pressed={walking}
+                className="ml-2 flex h-10 items-center gap-2 whitespace-nowrap rounded-full border border-rule-strong bg-card/95 px-4 text-sm font-semibold text-ink shadow-md hover:bg-card-hover"
+                onClick={() => setWalk(!walking)}>
+                <svg width="17" height="19" viewBox="0 0 20 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <circle cx="12" cy="3" r="1.7" />
+                  <path d="M4 12l1-4 6-2 3 5 3 1M11 6l-2 7 4 3 1 5M9 13l-2 5-4 2" />
+                </svg>
+                {walking ? "Exit walk" : "Walk"}
+              </button>
+            )}
+            {walking && (
+              <button type="button" aria-label="Footstep sounds" aria-pressed={footsteps}
+                title={footsteps ? "Mute footsteps" : "Enable footsteps"}
+                onClick={() => setFootsteps(!footsteps)}
+                className="ml-2 grid size-10 place-items-center rounded-full border border-rule-strong bg-card/95 text-ink shadow-md hover:bg-card-hover">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M3 9h4l5-5v16l-5-5H3z" />
+                  <path d={footsteps ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6"} />
+                </svg>
+              </button>
+            )}
             {view === "3d" && !in3d && slow3d && (
               <p role="status" className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-card/95 px-3 py-1 text-xs text-muted shadow">
                 Getting the 3D view ready…
@@ -1698,6 +1733,8 @@ export function SitePlanBuilder({
                 showPrices={false}
                 embed
                 interactive
+                walking={walking}
+                footsteps={footsteps}
                 night={night}
                 look={look}
                 beyond={spread ?? undefined}

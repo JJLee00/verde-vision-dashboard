@@ -1,4 +1,6 @@
 "use client";
+import { Footsteps } from "./footsteps";
+import { WalkCamera } from "./walk";
 import { growTerra } from "../terra-models";
 import { growWhalesTongueAgave } from "./bodies/WhalesTongueAgave";
 import { growOctopusAgave } from "./bodies/OctopusAgave";
@@ -143,6 +145,8 @@ const currency = new Intl.NumberFormat("en-US", {
 });
 
 export type LivingBlueprintProps = {
+  walking?: boolean;
+  footsteps?: boolean;
   project: ProjectFileJSON;
   projectName: string;
   estimateAmount?: number | null;
@@ -284,6 +288,8 @@ export function LivingBlueprint({
   documents,
   embed = false,
   interactive = false,
+  walking = false,
+  footsteps = true,
   night,
   look = "light",
   onSlow,
@@ -338,6 +344,7 @@ export function LivingBlueprint({
     zoom: number;
     planT: number;
     growth: number;
+    panY: number;
     panX: number;
     panZ: number;
   };
@@ -346,6 +353,7 @@ export function LivingBlueprint({
     cur: View;
     tgt: View;
     saved3d: Cam;
+    walk?: WalkCamera | null;
     // A timed move between a flat plan and 3D, eased in and out, the
     // ground in the middle held at `hold` pixels a foot all the way.
     tween?: { from: Tweened; to: Tweened; start: number; dur: number; hold: number };
@@ -402,6 +410,7 @@ export function LivingBlueprint({
     dz: number;
     ox: number;
     oz: number;
+    footOffset: [number, number];
     moved: boolean;
     done: boolean;
   } | null>(null);
@@ -415,6 +424,18 @@ export function LivingBlueprint({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef(renderer);
+  const audioRef = useRef<Footsteps | null>(null);
+  useEffect(() => {
+    if (!walking || !footsteps) return;
+    const audio = new Footsteps();
+    audioRef.current = audio;
+    return () => {
+      audio.close();
+      audioRef.current = null;
+    };
+  }, [walking, footsteps]);
+  const walkingRef = useRef(walking);
+  useEffect(() => { walkingRef.current = walking; }, [walking]);
   const [dark,setDark]=useState(false);
   const [canLight,setCanLight]=useState(false);
   const nightNow=mode==="3d" && (night ?? dark);
@@ -498,7 +519,8 @@ export function LivingBlueprint({
     // whole acre at the other. The old ceiling of 2.6 was the reason the
     // viewer felt stuck.
     const ZOOM_MIN = 0.3;
-    const ZOOM_MAX = 10;
+    const SKY_LIMIT = -70;
+    const EYE_HEIGHT = 1.5; // feet above grade
 
     const R = scene.radius;
     const [cx, cz] = scene.center;
@@ -516,8 +538,8 @@ export function LivingBlueprint({
     // size tap. It survives across rebuilds and is only created once.
     if (!camRef.current) {
       camRef.current = {
-        cur: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panZ: 0 },
-        tgt: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panZ: 0 },
+        cur: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panY: 0, panZ: 0 },
+        tgt: { ...V3D, zoom: 1, planT: 0, growth: 1, panX: 0, panY: 0, panZ: 0 },
         saved3d: { ...V3D },
         growth: newGrowth(),
       };
@@ -575,6 +597,7 @@ export function LivingBlueprint({
     const upNow = (id: string) => upOf(growth, id, clock);
     // A camera carried over from before panning existed has no offset.
     for (const v of [cam.cur, cam.tgt]) {
+      if (!Number.isFinite(v.panY)) v.panY = 0;
       if (!Number.isFinite(v.panX)) v.panX = 0;
       if (!Number.isFinite(v.panZ)) v.panZ = 0;
     }
@@ -652,19 +675,40 @@ export function LivingBlueprint({
       const l = Math.hypot(a[0], a[1], a[2]) || 1;
       return [a[0] / l, a[1] / l, a[2] / l];
     };
+    // Design changes rebuild the scene. Keep the same viewpoint and held
+    // keys through placement, moves, size changes and undo.
+    let walk = cam.walk ?? null;
+    walk?.recenter(cx, cz, R, scene.phi);
     function updateCam() {
-      const ar = (cur.az * Math.PI) / 180;
-      const er = (cur.el * Math.PI) / 180;
+      const ar = ((walk?.az ?? cur.az) * Math.PI) / 180;
+      // Once the eye reaches plant height, tilt in place instead of
+      // continuing the orbit underground.
+      const pitch = ((walk?.pitch ?? cur.el) * Math.PI) / 180;
+      const pivotY = Math.max(cur.panY, -Math.max(0, cur.dist * Math.sin(pitch) - .25)) * (1 - cur.planT);
+      const floor = Math.min(EYE_HEIGHT, Math.max(.25, cur.dist * .08 + Math.min(0, pivotY)));
+      const er = Math.max(pitch, Math.asin(clamp((floor - pivotY) / cur.dist, -1, 1)));
       const target = [cx + cur.panX, 0, cz + cur.panZ];
-      eye = [
+      eye = walk ? [walk.x, 68 / 12 + walk.lift, walk.z] : [
         target[0] + cur.dist * Math.cos(er) * Math.sin(ar),
-        cur.dist * Math.sin(er),
+        pivotY + cur.dist * Math.sin(er),
         target[2] + cur.dist * Math.cos(er) * Math.cos(ar),
       ];
-      fw = norm(sub(target, eye));
+      fw = [-Math.cos(pitch) * Math.sin(ar), -Math.sin(pitch), -Math.cos(pitch) * Math.cos(ar)];
       rt = norm(cross(fw, [0, 1, 0]));
       up = cross(rt, fw);
       [mx, my, half] = middle();
+      if (walk) {
+        const { sway, bob, roll } = walk;
+        eye[0] += rt[0] * sway;
+        eye[1] += bob;
+        eye[2] += rt[2] * sway;
+        rt = rt.map((v, i) => v * Math.cos(roll) + up[i] * Math.sin(roll));
+        up = cross(rt, fw);
+        mx = W / 2;
+        my = H / 2;
+        focal = H / (2 * Math.tan(Math.PI / 6));
+        return;
+      }
       focal = (half / Math.tan(((cur.fov / 2) * Math.PI) / 180)) * cur.zoom;
     }
     const P = (x: number, y: number, z: number): [number, number, number] => {
@@ -686,7 +730,7 @@ export function LivingBlueprint({
       const dy = fw[1] + rt[1] * u - up[1] * v;
       if (dy > -1e-4) return null;
       const t = -eye[1] / dy;
-      if (!Number.isFinite(t) || t < 0) return null;
+      if (!Number.isFinite(t) || t < 0 || (walk && t > 4 * R)) return null;
       return [
         eye[0] + (fw[0] + rt[0] * u - up[0] * v) * t,
         eye[2] + (fw[2] + rt[2] * u - up[2] * v) * t,
@@ -6293,6 +6337,7 @@ export function LivingBlueprint({
         ctx!.fillText(label, c0[0] + ftPx(x, z, symR) * 0.72 + 4, c0[1] - 4);
       }
       ctx!.setLineDash([]);
+      if (walk && dot([x - eye[0], h / 2 - eye[1], z - eye[2]], fw) <= 0) return;
       hits.push({
         model: inst.model,
         id: inst.id,
@@ -6402,7 +6447,7 @@ export function LivingBlueprint({
       if (isLight(gl)) gl.rise(growing ? risenBy(growth, clock) : Infinity);
       // Its graphics card taken away, it's given a moment to come back: there's
       // nothing to see till then, rather than another drawing.
-      const glDrew = !!gl && (gl.draw({ eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t) || (isLight(gl) && gl.away));
+      const glDrew = !!gl && (gl.draw({ walking: !!walk, eye, rt, up, fw, focal, W, H, mid: [mx, my] }, glYard, glPlants, arriving ? 1 : 1 - t) || (isLight(gl) && gl.away));
       glDrawn = new Set(glDrew ? glPlants.map((s) => s.id) : []);
       const lit = glDrew && isLight(gl) && (gl.lit || gl.away);
       if (lit !== litSaidRef.current) {
@@ -6600,6 +6645,7 @@ export function LivingBlueprint({
       // The plant about to be planted, faint, where a click would put it,
       // over the ring it will grow to.
       const planting = designerRef.current?.placing;
+      if (walk && planting && cursor) ghostRef.current = placementAt(cursor);
       const ghostAt = ghostRef.current;
       if (planting && ghostAt) {
         const ghost: Instance = {
@@ -6748,8 +6794,29 @@ export function LivingBlueprint({
       const r = cv!.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
     }
-    /** Slide the ground so the point under `from` ends up under `to`. */
+    // The orbit pivot slides in the camera plane. One pixel of drag
+    // moves a point at the pivot depth one pixel, at any elevation.
+    const slidePivot = (dx: number, dy: number) => {
+      const delta = (i: number) => rt[i] * dx + up[i] * dy;
+      tgt.panX = clamp(tgt.panX + delta(0), -R * 1.5, R * 1.5);
+      tgt.panY = clamp(tgt.panY + delta(1), -Math.max(0, tgt.dist * Math.sin(tgt.el * Math.PI / 180) - .25), R * 1.5);
+      tgt.panZ = clamp(tgt.panZ + delta(2), -R * 1.5, R * 1.5);
+    };
+    const dolly = (factor: number, sx: number, sy: number) => {
+      const before = tgt.dist;
+      tgt.dist = clamp(before * factor, Math.min(1.4, V3D.dist / 30), V3D.dist / ZOOM_MIN);
+      const scale = (before - tgt.dist) / focal;
+      slidePivot((sx - mx) * scale, (my - sy) * scale);
+    };
     const panBy = (from: [number, number], to: [number, number]) => {
+      if (stateRef.current.mode === "3d") {
+        const scale = cur.dist / focal;
+        slidePivot((from[0] - to[0]) * scale, (to[1] - from[1]) * scale);
+        cur.panX = tgt.panX;
+        cur.panY = tgt.panY;
+        cur.panZ = tgt.panZ;
+        return;
+      }
       const a = groundAt(from[0], from[1]);
       const b = groundAt(to[0], to[1]);
       if (!a || !b) return;
@@ -6796,8 +6863,8 @@ export function LivingBlueprint({
     };
     /** Where a plant would go: the ground under the cursor, but not through
      *  a house standing in front of it. */
-    const plantAt = (e: PointerEvent): [number, number] | null => {
-      const at = canvasXY(e);
+    const plantAt = (e: PointerEvent) => placementAt(canvasXY(e));
+    const placementAt = (at: [number, number]): [number, number] | null => {
       return houseTools() && houseUnder(...at) ? null : groundAt(...at);
     };
     /** Where the opening being added would go, for the cursor here. */
@@ -6809,7 +6876,20 @@ export function LivingBlueprint({
       return { id: s.house.id, wall: s.wall, at: at ?? s.at, ok: at != null };
     };
 
+    // Estimate a short coast from recent camera deltas, never from an edit.
+    // The existing exponential camera easing carries it to rest.
+    const axes = ["az", "el", "panX", "panY", "panZ"] as const;
+    const velocity = { az: 0, el: 0, panX: 0, panY: 0, panZ: 0 };
+    let sampled = 0;
+    let coasting = false;
+    const stopCoast = () => {
+      if (coasting) for (const key of axes) tgt[key] = cur[key];
+      coasting = false;
+    };
     const onDown = (e: PointerEvent) => {
+      stopCoast();
+      sampled = e.timeStamp;
+      for (const key of axes) velocity[key] = 0;
       // A hand on the view takes over from the move into it, and what was
       // still building itself is there at once.
       if (cam.tween && stateRef.current.mode === "3d" && !cam.waiting) {
@@ -6841,8 +6921,14 @@ export function LivingBlueprint({
         return;
       }
       const inst = hit ? scene.instances.find((i) => i.id === hit.id) : null;
-      const g = inst ? groundAt(...canvasXY(e)) : null;
-      if (!inst || !g) return;
+      if (!inst) return;
+      // The crown may be above the horizon. Drag the projected base
+      // by the pointer delta so the plant stays attached to the ground.
+      const [sx, sy] = canvasXY(e);
+      const foot = P(inst.x, 0, inst.z);
+      const footOffset: [number, number] = walk ? [foot[0] - sx, foot[1] - sy] : [0, 0];
+      const g = groundAt(sx + footOffset[0], sy + footOffset[1]);
+      if (!g) return;
       // Pressing one of several picked takes hold of them all.
       const st = stateRef.current;
       const group = st.picks ? st.picks.split(",") : [];
@@ -6853,15 +6939,18 @@ export function LivingBlueprint({
         const at = scene.instances.find((i) => i.id === id);
         if (at) from.set(id, [at.x, at.z]);
       }
-      dragRef.current = { from, held: inst.id, dx: 0, dz: 0, ox: inst.x - g[0], oz: inst.z - g[1], moved: false, done: false };
+      dragRef.current = { from, footOffset, held: inst.id, dx: 0, dz: 0, ox: inst.x - g[0], oz: inst.z - g[1], moved: false, done: false };
       cv!.style.cursor = "move";
     };
+    let cursor: [number, number] | null = null;
     const onLeave = () => {
+      cursor = null;
       hoverRef.current = null;
       wallGhostRef.current = null;
       ghostRef.current = null;
     };
     const onMove = (e: PointerEvent) => {
+      cursor = canvasXY(e);
       if (!pointers.has(e.pointerId)) {
         const over = nearest(e);
         const d = designerRef.current;
@@ -6907,7 +6996,8 @@ export function LivingBlueprint({
       const drag = dragRef.current;
       if (drag && !drag.done && pointers.size === 1) {
         dragDist += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
-        const g = groundAt(...canvasXY(e));
+        const [sx, sy] = canvasXY(e);
+        const g = groundAt(sx + drag.footOffset[0], sy + drag.footOffset[1]);
         const held = drag.from.get(drag.held);
         if (g && held && dragDist >= 4) {
           drag.dx = g[0] + drag.ox - held[0];
@@ -6916,14 +7006,24 @@ export function LivingBlueprint({
         }
         return;
       }
+      if (walk) {
+        const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+        dragDist += Math.abs(dx) + Math.abs(dy);
+        if (dragDist >= 6) walk.look(dx, dy);
+        return;
+      }
       if (pointers.size === 2) {
+        for (const key of axes) velocity[key] = 0;
         const pts = [...pointers.values()];
         const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         const mid: [number, number] = [
           (pts[0][0] + pts[1][0]) / 2,
           (pts[0][1] + pts[1][1]) / 2,
         ];
-        if (lastPinch) tgt.zoom = clamp((tgt.zoom * d) / lastPinch, ZOOM_MIN, ZOOM_MAX);
+        if (lastPinch && d > 0) {
+          if (stateRef.current.mode === "3d") dolly(lastPinch / d, ...canvasXY({ clientX: mid[0], clientY: mid[1] }));
+          else tgt.zoom = clamp((tgt.zoom * d) / lastPinch, ZOOM_MIN, 10);
+        }
         // Two fingers drag the ground as well as pinch it, which is what
         // every map does and what hands expect.
         if (lastMid)
@@ -6938,27 +7038,45 @@ export function LivingBlueprint({
       const dx = e.clientX - prev[0];
       const dy = e.clientY - prev[1];
       dragDist += Math.abs(dx) + Math.abs(dy);
-      // Plan is a map, so a plain drag moves it. 3D is a model on a turntable,
-      // so a plain drag spins it and panning is the held-modifier gesture —
+      // Plan drags move the map. In 3D, drag to orbit, or pan with
       // shift, the right button or the middle one.
       const pans =
         stateRef.current.mode === "plan" ||
         e.shiftKey ||
         (e.buttons & 2) !== 0 ||
         (e.buttons & 4) !== 0;
+      const before = axes.map(key => cur[key]);
       if (pans) {
         panBy(
           canvasXY({ clientX: prev[0], clientY: prev[1] }),
           canvasXY(e),
         );
       } else if (stateRef.current.mode === "3d") {
-        tgt.az = cur.az - dx * 0.4;
-        tgt.el = clamp(cur.el + dy * 0.3, 8, 80);
+        const precision = Math.max(1, cur.zoom);
+        tgt.az = cur.az - dx * 0.4 / precision;
+        tgt.el = clamp(cur.el + dy * 0.3 / precision, SKY_LIMIT, 80);
         cur.az = tgt.az;
         cur.el = tgt.el;
       }
+      const dt = Math.max(5, e.timeStamp - sampled);
+      sampled = e.timeStamp;
+      const weight = 1 - Math.exp(-dt / 32);
+      axes.forEach((key, i) => {
+        velocity[key] += weight * ((cur[key] - before[i]) / dt - velocity[key]);
+      });
     };
     const onUp = (e: PointerEvent) => {
+      if (!walk && !reducedMotion && stateRef.current.mode === "3d" && pointers.size === 1 &&
+          !dragRef.current && !slideRef.current && dragDist > 5 && e.timeStamp - sampled < 65) {
+        const dt = 64 * Math.exp(-(e.timeStamp - sampled) / 28);
+        const cap = 7 / Math.max(1, cur.zoom);
+        const slide = cur.dist * cap / 280;
+        tgt.az += clamp(velocity.az * dt, -cap, cap);
+        tgt.el = clamp(tgt.el + clamp(velocity.el * dt, -cap, cap), SKY_LIMIT, 80);
+        const glide = [velocity.panX, velocity.panY, velocity.panZ];
+        if (glide.some(Boolean)) slidePivot(clamp(dot(glide, rt) * dt, -slide, slide), clamp(dot(glide, up) * dt, -slide, slide));
+        coasting = true;
+      }
       pointers.delete(e.pointerId);
       lastPinch = 0;
       lastMid = null;
@@ -7000,6 +7118,7 @@ export function LivingBlueprint({
         });
         return;
       }
+      if (walk && e.button !== 0) return;
       const planting = designerRef.current;
       if (dragDist < 6 && planting?.placing) {
         const g = plantAt(e);
@@ -7056,31 +7175,76 @@ export function LivingBlueprint({
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (walk) return;
       cam.tween = undefined;
+      stopCoast();
+      if (stateRef.current.mode === "3d") {
+        dolly(Math.exp(e.deltaY * .0015), ...canvasXY(e));
+        return;
+      }
       const before = tgt.zoom;
-      const next = clamp(before * Math.exp(-e.deltaY * 0.0015), ZOOM_MIN, ZOOM_MAX);
+      const next = clamp(before * Math.exp(-e.deltaY * 0.0015), ZOOM_MIN, 10);
       if (next === before) return;
       tgt.zoom = next;
       // Zoom toward what the cursor is over, not the middle of the screen:
       // pull the look-at point part of the way to it, by exactly the amount
       // the magnification would otherwise push it off-screen.
-      const g = groundAt(...canvasXY(e));
-      if (!g) return;
+      const [sx, sy] = canvasXY(e);
       const k = 1 - before / next;
+      const g = groundAt(sx, sy);
+      if (!g) return;
       tgt.panX = clamp(tgt.panX + (g[0] - (cx + cur.panX)) * k, -PAN_LIMIT, PAN_LIMIT);
       tgt.panZ = clamp(tgt.panZ + (g[1] - (cz + cur.panZ)) * k, -PAN_LIMIT, PAN_LIMIT);
     };
-    // Framing got lost? Put it back. This never declines — a double click on
-    // a plant means nothing else here, and a reset that refuses when you are
-    // lost is worse than one that fires when you did not mean it.
     const onDblClick = (e: MouseEvent) => {
       e.preventDefault();
+      if (walk || designerRef.current?.placing || houseTools()?.adding) return;
+      stopCoast();
+      cam.tween = undefined;
+      if (stateRef.current.mode === "3d") {
+        const hit = nearestAt(...canvasXY(e));
+        const plant = hit && scene.instances.find(i => i.id === hit.id);
+        if (plant) {
+          // A single click selects for editing. Focus releases the selection
+          // so the next drag orbits instead of relocating the plant.
+          onSelectRef.current?.(null);
+          setSelected(null);
+          const { h, rw } = matureOf(plant, cur.growth);
+          const radius = Math.max(.5, h / 2, rw);
+          const fit = Math.atan(Math.tan(V3D.fov * Math.PI / 360) * Math.min(1, W / H) * .74);
+          const dist = radius / Math.sin(fit);
+          Object.assign(tgt, { panX: plant.x - cx, panY: h / 2, panZ: plant.z - cz,
+            zoom: 1, dist, el: clamp(cur.el, 6, 75), fov: V3D.fov });
+          return;
+        }
+      }
+      tgt.panY = 0;
       Object.assign(tgt, stateRef.current.mode === "plan" ? VPLAN : V3D);
       tgt.zoom = 1;
       tgt.panX = 0;
       tgt.panZ = 0;
       cam.saved3d = { ...V3D };
     };
+    const walkKey = (e: KeyboardEvent) => {
+      if (!walk) return;
+      const key = e.key.toLowerCase();
+      if (![" ", "w", "a", "s", "d", "arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) return;
+      if (e.type === "keyup") walk.keys.delete(key);
+      else if (e.defaultPrevented || (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+        e.target.closest("input, textarea, select, [role=dialog], dialog"))) ||
+        document.querySelector("dialog[open], [role=dialog][aria-modal=true]")) return;
+      else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) audioRef.current?.unlock();
+        if (key === " ") {
+          if (!e.repeat) walk.jump();
+        } else walk.keys.add(key);
+      }
+    };
+    const releaseKeys = () => walk?.stop();
+    window.addEventListener("keydown", walkKey);
+    window.addEventListener("keyup", walkKey);
+    window.addEventListener("blur", releaseKeys);
     // Right-drag is a pan, so it must not also raise the browser menu.
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     if (!embed || interactive) {
@@ -7098,6 +7262,7 @@ export function LivingBlueprint({
     // the middle now, which keeps its size.
     flattenRef.current = (north) => {
       if (H === 0) return null;
+      stopCoast();
       const hold = (middle()[2] * cur.zoom) / (Math.tan((cur.fov * Math.PI) / 360) * cur.dist);
       const now: Tweened = { az: cur.az, el: cur.el, dist: cur.dist, fov: cur.fov, planT: cur.planT, panX: cur.panX, panZ: cur.panZ };
       const turn = (((facing(north) - cur.az) % 360) + 540) % 360 - 180;
@@ -7170,8 +7335,8 @@ export function LivingBlueprint({
       const sl = slideRef.current;
       const wg = wallGhostRef.current;
       return [
-        cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panZ,
-        W, H, mid.top, mid.right, ...shiftRef.current.now, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
+        cur.az, cur.el, cur.dist, cur.fov, cur.zoom, cur.planT, cur.growth, cur.panX, cur.panY, cur.panZ,
+        walk?.x, walk?.z, walk?.az, walk?.pitch, walk?.lift, walk?.bob, walk?.sway, W, H, mid.top, mid.right, ...shiftRef.current.now, st.mode, st.selected, st.editing, st.selectedId, st.picks, hoverRef.current,
         dr?.dx, dr?.dz, dr?.moved, gh?.[0], gh?.[1], designerRef.current?.placing?.model,
         designerRef.current?.surface, hd?.picked, hd?.opening, hd?.adding, sl?.moved, sl?.wall, sl?.at, wg?.id, wg?.wall, wg?.at, wg?.ok,
         rendererRef.current, glLayerRef.current?.layer?.materialRevision, furnitureArrived(),
@@ -7212,6 +7377,14 @@ export function LivingBlueprint({
       // Eased by the clock, not the frame: where frames come slowly, the
       // view would trail that much further behind the hand.
       const beats = Math.max(1, Math.min(tick - lastFrame, 120) / 16.7);
+      if (walkingRef.current !== !!walk) {
+        stopCoast();
+        pointers.clear();
+        onLeave();
+        cam.walk = walk = walkingRef.current ? new WalkCamera(cx, cz, R, cur.az, scene.phi) : null;
+      }
+      const contact = walk?.step((tick - lastFrame) / 1000, reducedMotion);
+      if (contact) audioRef.current?.play(contact === "landing");
       tell(tick - lastFrame);
       lastFrame = tick;
       const toward = (k: number) => 1 - Math.pow(1 - k, beats);
@@ -7223,6 +7396,7 @@ export function LivingBlueprint({
       }
       const m = stateRef.current.mode;
       if (m !== lastMode) {
+        stopCoast();
         if (lastMode === "3d")
           cam.saved3d = { az: cur.az, el: cur.el, dist: cur.dist, fov: cur.fov };
         Object.assign(tgt, m === "plan" ? VPLAN : cam.saved3d);
@@ -7260,10 +7434,11 @@ export function LivingBlueprint({
         if (u >= 1) cam.tween = undefined;
       }
       const ease = toward(K);
-      for (const k of ["az", "el", "dist", "fov", "zoom", "planT", "growth", "panX", "panZ"] as const) {
+      for (const k of ["az", "el", "dist", "fov", "zoom", "planT", "growth", "panX", "panY", "panZ"] as const) {
         cur[k] += (tgt[k] - cur[k]) * ease;
         if (Math.abs(tgt[k] - cur[k]) < 0.0005) cur[k] = tgt[k];
       }
+      if (coasting && axes.every(key => cur[key] === tgt[key])) coasting = false;
       const sh = shiftRef.current;
       sh.now = sh.now.map((v, i) => (reducedMotion || Math.abs(sh.to[i] - v) < 0.3 ? sh.to[i] : v + (sh.to[i] - v) * toward(0.13))) as [number, number];
       const quiet = quietRef.current;
@@ -7281,6 +7456,7 @@ export function LivingBlueprint({
         // picture of it as it was.
         if (stands) lit.set(scene, scene.looks);
       }
+      if (isLight(lit)) lit.look(lookRef.current, nightRef.current);
       const showing = shownNow();
       const now = performance.now();
       if (W > 0 && H > 0 && showing !== drawn && stands && lit.busy) {
@@ -7309,7 +7485,6 @@ export function LivingBlueprint({
         // The light settles for a moment after the view does.
         const layer = glLayerRef.current?.layer;
         if (W > 0 && H > 0 && isLight(layer)) {
-          layer.look(lookRef.current,nightRef.current);
           layer.step();
         }
       }
@@ -7325,6 +7500,9 @@ export function LivingBlueprint({
       snaps.forEach(letGo);
       flattenRef.current = null;
       ro.disconnect();
+      window.removeEventListener("keydown", walkKey);
+      window.removeEventListener("keyup", walkKey);
+      window.removeEventListener("blur", releaseKeys);
       cv.removeEventListener("pointerdown", onDown);
       cv.removeEventListener("pointermove", onMove);
       cv.removeEventListener("pointerleave", onLeave);
