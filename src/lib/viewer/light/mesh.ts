@@ -73,10 +73,14 @@ export const M = {
   paved: 16,
 } as const;
 
+export const MAX_EMITTERS = 16;
+
 /** Everything built is written into one of these. Each corner has a place,
  *  a facing, a colour, what it's made of, and two numbers whose meaning is
  *  the material's (a seed; how far along the coping; how high the water is). */
 export class Mesh {
+  // Walls store opening centres and outward normals. Water stores submerged lamps.
+  readonly emitters: number[] = [];
   p: Float32Array;
   n: Float32Array;
   c: Uint8Array;
@@ -176,7 +180,8 @@ export class Mesh {
     for (let j = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++) {
         const r = f(i / nu, j / nv);
-        this.v(r.p, r.n, r.c, m, a);
+        if (m === M.glass) this.v(r.p, r.n, r.c, m, i / nu, j / nv);
+        else this.v(r.p, r.n, r.c, m, a);
       }
     for (let j = 0; j < nv; j++)
       for (let i = 0; i < nu; i++) {

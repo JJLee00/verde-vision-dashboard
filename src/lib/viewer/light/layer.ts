@@ -1151,6 +1151,13 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       }
       gl.useProgram(main.p);
       bindLights(gl,u,lighting);
+      if (lighting.mix > 0) {
+        const panes = meshes.walls.emitters, pool = yard!.water.emitters;
+        gl.uniform1i(u.uPaneCount, panes.length / 4);
+        gl.uniform1i(u.uPoolCount, pool.length / 4);
+        if (panes.length) gl.uniform4fv(u.uPanes, panes);
+        if (pool.length) gl.uniform4fv(u.uPoolLights, pool);
+      }
       gl.uniformMatrix4fv(u.uVP, false, vp);
       if (u.uPx) gl.uniform1f(u.uPx, px);
       if (u.uAlong) gl.uniform2fv(u.uAlong, base.along);
@@ -1915,7 +1922,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       const view = now!.view;
       const skyVisible = lighting.mix > 0 || view.fw[1] + view.up[1] * (view.mid?.[1] ?? view.H / 2) / (1.32 * view.H) > 0;
       const animate = skyVisible && (!reduced.matches || (lighting.mix > 0 && preview)) && !document.hidden &&
-        performance.now() - lastSky >= (meteor ? 15 : lighting.mix > 0 ? 80 : 200);
+        (meteor || performance.now() - lastSky >= (lighting.mix > 0 ? 80 : 200));
       if (resting && (hushed.due || animate)) {
         // The same picture, with more or less of it under the words.
         stage!.showFull(1);

@@ -233,7 +233,7 @@ void main(){
     lay(c,q,strokes(dot(B,D_WALL),W,m,vM==3?4.2:2.4,vM==3?.16+(1.-lum(A))*.5:.86,61.,tt)); lay(c,${rgb("#4a3b4d")},strokes(uL,W,m,3.,dark*.5,62.,tt));
   }
   if(vM==12) c=mix(A*(.67+.39*nl),c,.25+.65*smoothstep(0.,2.5,vA.y)*smoothstep(9.,36.,length(uEye-vP)));
-  o=vec4(afterDark(c,vP,N)*a,a);
+  o=vec4(afterDark(c,vP,N,vM,vA)*a,a);
 }`;
 
 /** The water's surface, over the pool that's been drawn under it; and, with
@@ -248,7 +248,7 @@ void main(){
   float s=sunAt(vP+vec3(0.,.03,0.),.05),k=strokes(dot(B,D_LAND),W,m,3.6,uFlow<0.?.40+(1.-s)*.2:.2,71.,tt),
     glint=smoothstep(.66,.84,vn(vec3(dot(B.xz,vec2(.933,-.36))*.55,dot(B.xz,vec2(.36,.933))*2.6,2.)))*s;
   vec3 c=mix(${rgb("#4c96a6")},PAPER*1.03,glint*.8); float a=max(k,glint*.7)*(uFlow<0.?1.:uFlow);
-  o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight)*a,a);
+  o=vec4(c*mix(vec3(1.),vec3(.18,.26,.31),uNight)*a,a);
 }`;
 
 export const LINE_VS = HEAD + `

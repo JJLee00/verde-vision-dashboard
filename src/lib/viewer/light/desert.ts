@@ -110,7 +110,7 @@ void main(){
   vec3 N=normalize(vN),V=normalize(uEye-vP),L=uSun,W=vec3(vR.x+uMid.x,vR.y,vR.z+uMid.y);
   if(dot(N,V)<-.15) N=-N;
   float nl=dot(N,L),s=nl>.0?sharp(vP+N*uShB.x*1.1+L*.012,.012)*smoothstep(.0,.06,nl):0.;
-  if(vM==${M.field}){ float a=1.-s; o=vec4(afterDark(shaded(FIELD),vP,N)*a,a); return; }
+  if(vM==${M.field}){ float a=1.-s; o=vec4(afterDark(shaded(FIELD),vP,N,vM,vA)*a,a); return; }
   float face=smoothstep(.08,.86,nl); // how squarely it looks at the sun
   // a brush's unevenness, broad and barely there
   float b=vn(W*.55+3.)*.55+vn(W*1.7)*.45,m=max(length(dFdx(W)),length(dFdy(W)));
@@ -152,20 +152,20 @@ void main(){
       // its floor is lighter the nearer it is, and its sides are all one
       c=mix(${rgb("#9fe0d2")},${rgb("#45bfc0")},smoothstep(.1,.8,under)); c=mix(c,${rgb("#1d9db0")},smoothstep(.8,2.1,under));
       c=mix(mix(${rgb("#127a90")},${rgb("#1f8fa1")},smoothstep(-.2,.6,nl)),c,smoothstep(.35,.6,N.y));
-      o=vec4(afterDark(c*body,vP,N),1.); return;
+      o=vec4(afterDark(c*body,vP,N,vM,vA),1.); return;
     }
     c=vA.x>=1.?${rgb("#1d8fa3")}:mix(A,${rgb("#d7ece0")},.7);
   } else if(vM==${M.glass}){
     // dark, with the light across it at a slant
     float x=dot(W,vec3(.55,.62,.55))*.62+.2,e=max(fwidth(x),1e-4),k=smoothstep(.30-e,.30+e,abs(fract(x)-.5));
-    c=mix(${rgb("#3a3158")},${rgb("#5a4f7d")},k); o=vec4(afterDark(mix(c*.86,c,s),vP,N),1.); return;
+    c=mix(${rgb("#3a3158")},${rgb("#5a4f7d")},k); o=vec4(afterDark(mix(c*.86,c,s),vP,N,vM,vA),1.); return;
   } else if(vM==${M.metal}) c=${rgb("#5b2c4a")};
   else if(vM==${M.wood}) c=${rgb("#f2a338")}*mix(1.,lum(A)/.335,.55);
   else if(vM==${M.stone}) c=mix(A,${rgb("#fff2dc")},.75);
   vec3 day=c*mix(vM==${M.stucco}?vec3(.95,.91,.89):vec3(.84,.76,.79),vec3(1.05,1.03,.99),N.y>.97?.9:face);
   // what's in shade still has a lighter side
   vec3 night=shaded(c)*mix(.93,1.05,clamp(dot(N,vec3(-.5,.6,-.62))*.5+.5,0.,1.));
-  o=vec4(afterDark(mix(night,day,s)*body,vP,N),1.);
+  o=vec4(afterDark(mix(night,day,s)*body,vP,N,vM,vA),1.);
 }`;
 
 /** The water's surface: the shade that falls on it, and a few strokes of
@@ -185,9 +185,9 @@ void main(){
   if(buried(uEye,vP)) discard;
   bool own=vA.x>.5; if(uFlow<0.&&!own&&dug(vP.xz).g>.5) discard;
   vec2 w=vP.xz+uMid,p=vec2(dot(w,uAlong),dot(w,vec2(-uAlong.y,uAlong.x)));
-  if(uFlow>=0.){ float k=smoothstep(.42,.62,vn(vec3(w*16.,vP.y*1.4))); vec3 c=mix(${rgb("#8fdcd6")},${rgb("#f4fffa")},k); float a=.9*uFlow; o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight)*a,a); return; }
+  if(uFlow>=0.){ float k=smoothstep(.42,.62,vn(vec3(w*16.,vP.y*1.4))); vec3 c=mix(${rgb("#8fdcd6")},${rgb("#f4fffa")},k); float a=.9*uFlow; o=vec4(c*mix(vec3(1.),vec3(.18,.26,.31),uNight)*a,a); return; }
   float s=sharp(vP+vec3(0.,.03,0.),.02),g=strokes(p,1.)*mix(.35,.85,s),a=(1.-s)*.42;
-  vec3 c=mix(${rgb("#2a4c86")}*a,${rgb("#f4fff6")},g); o=vec4(c*mix(vec3(1.),vec3(.16,.25,.4),uNight),a*(1.-g)+g);
+  vec3 c=mix(${rgb("#2a4c86")}*a,${rgb("#f4fff6")},g); o=vec4(c*mix(vec3(1.),vec3(.18,.26,.31),uNight),a*(1.-g)+g);
 }`;
 
 /** The field, the yard on it, its plants. */

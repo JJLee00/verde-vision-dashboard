@@ -172,7 +172,10 @@ export function lightingFixture(total=12): ProjectFileJSON {
   const wash=(x:number,z:number)=>({...place("NightFloodlight",x,z,"Small"),rotationY:1,rotationW:0});
   return {...FIXTURE_PROJECT, projectName:"Solana",removalMarkers:[],
     houseLooks:{[FIXTURE_PROJECT.featurePolygons![0].id]:{roof:"hip",tile:"#a25d42",wall:"#e2d4b9",
-      openings:[{wall:2,kind:"wide",at:2},{wall:2,kind:"door",at:5.6}]}},
+      openings:[
+        {wall:0,kind:"wide",at:1.8}, {wall:0,kind:"slider",at:5.5},
+        {wall:2,kind:"wide",at:2}, {wall:2,kind:"door",at:5.6},
+      ]}},
     placements:[
       wash(-24,-6),wash(-10,-6),
       place("MexicanFencePost",-17,-8,"15g"),

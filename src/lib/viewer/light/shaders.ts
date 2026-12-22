@@ -2,6 +2,7 @@
 // and one bounce off whatever the sun hits. `M` in mesh.ts numbers the
 // materials.
 
+import { MAX_EMITTERS } from "./mesh";
 import { LAMPS } from "./night";
 import { GROUND_Y } from "./yard";
 import { SKY } from "./sky";
@@ -193,17 +194,52 @@ vec3 soilGrain(vec2 p,float footprint){
 
 export const ENVIRONMENT = SOIL + SKY;
 
-// The illustrated themes work in display colours, before their paper finish.
-export const ILLUSTRATION = SOIL + LAMPS + `
-vec3 afterDark(vec3 day, vec3 pos, vec3 normal){
-  if(uNight<=0.) return day;
-  vec3 light=lamplight(pos,normal);
-  vec3 moon=day*vec3(.102,.154,.298)+vec3(.006,.01,.036);
-  return mix(day,moon+(day+.07)*light*.78,uNight);
+// Only yard surfaces receive these local lights. No extra shadow or reflection passes.
+const HOUSE_AND_POOL = `
+uniform vec4 uPanes[${MAX_EMITTERS}],uPoolLights[${MAX_EMITTERS}];
+uniform int uPaneCount,uPoolCount;
+vec3 localGlow(vec3 p,vec3 n,int material,vec2 uv){
+  if(material==14){
+    vec2 edge=min(uv,1.-uv);
+    float trim=smoothstep(0.,.12,min(edge.x,edge.y));
+    float warmth=.55+.27*trim+.23*uv.y;
+    return vec3(1.12,.57,.205)*warmth;
+  }
+  if(material==10 && p.y<uv.y){
+    vec3 light=vec3(.004,.042,.055);
+    for(int i=0;i<uPoolCount;i++){
+      vec3 d=p-uPoolLights[i].xyz;
+      float r=dot(d,d)/uPoolLights[i].w;
+      light+=vec3(.035,.48,.56)*exp(-.38*r)+vec3(.2,.7,.9)*exp(-6.*r)
+            +vec3(1.3,1.7,1.8)*exp(-220.*r);
+    }
+    return light;
+  }
+  float spill=0.;
+  if(n.y>.45 && abs(p.y)<.32){
+    for(int i=0;i<uPaneCount;i++){
+      vec2 d=p.xz-uPanes[i].xy, outDir=uPanes[i].zw;
+      float forward=dot(d,outDir);
+      if(forward<=0.||forward>3.5)continue;
+      float side=dot(d,vec2(-outDir.y,outDir.x));
+      spill+=exp(-forward*1.15-side*side/(.54+.32*forward))*smoothstep(0.,.18,forward);
+    }
+  }
+  return vec3(.16,.072,.021)*min(spill,1.);
 }
 `;
 
-export const mainFS = (photos: number) => HEAD + MASK + SHADOW + LAMPS + SOIL + `
+// The illustrated themes work in display colours, before their paper finish.
+export const ILLUSTRATION = SOIL + LAMPS + HOUSE_AND_POOL + `
+vec3 afterDark(vec3 day, vec3 pos, vec3 normal,int material,vec2 uv){
+  if(uNight<=0.) return day;
+  vec3 light=lamplight(pos,normal);
+  vec3 moon=day*vec3(.147,.156,.19)+vec3(.013,.014,.021);
+  return mix(day,moon+(day+.07)*light*.78+.78*localGlow(pos,normal,material,uv),uNight);
+}
+`;
+
+export const mainFS = (photos: number) => HEAD + MASK + SHADOW + LAMPS + SOIL + HOUSE_AND_POOL + `
 in vec3 vP,vN,vC,vE,vR; in vec2 vA; flat in int vM;
 uniform vec3 uEye; uniform vec2 uMid; uniform float uClip,uGround;
 uniform vec4 uPh[${photos}];
@@ -305,9 +341,9 @@ void main(){
   }
   if(vM==14){ vec3 R=reflect(-V,N); c=A*A*.55+sky(normalize(vec3(R.x,abs(R.y)*.6+.05,R.z)))*(.10+.55*fr); }
   if(uNight>0.){
-    vec3 moon=(A*.72+vec3(.06))*vec3(.043,.088,.205)*(.56+.44*s);
+    vec3 moon=(A*.72+vec3(.06))*vec3(.078,.09,.117)*(.56+.44*s);
     vec3 lamps=lamplight(vP,leaf?vec3(0.):n);
-    c=mix(c,moon+(A+.065)*lamps*.82,uNight);
+    c=mix(c,moon+(A+.065)*lamps*.82+localGlow(vP,N,vM,vA),uNight);
   }
   o=vec4(c*fade,fade);
 }`;
@@ -328,7 +364,7 @@ void main(){
   vec3 n=normalize(vec3((h-ht(w+vec2(e,0)))/e*.022,1.,(h-ht(w+vec2(0,e)))/e*.022)),V=normalize(d);
   vec2 uv=gl_FragCoord.xy/uRes,k=uFoc/length(d);
   vec3 und=texture(uUnder,uv+n.xz*.62*mid*k).rgb; float F=.03+.97*pow(1.-max(0.,dot(n,V)),4.2); vec3 R=reflect(-V,n),rf=sky(normalize(vec3(R.x,abs(R.y)+.02,R.z)));
-  rf*=mix(vec3(1.),vec3(.04,.09,.21),uNight);
+  rf*=mix(vec3(1.),vec3(.073,.085,.106),uNight);
   if(uRefl>.5&&!own){ vec4 m=texture(uMir,uv+n.xz*vec2(1.2,1.7)*mid*k); rf=rf*(1.-m.a)+m.rgb; }
   float s=sunAt(vP+vec3(0.,.03,0.),0.); vec3 Hh=normalize(uSun+V); float g=pow(max(0.,dot(n,Hh)),420.)*26.;
   o=vec4(mix(und,rf,clamp(F*1.25,0.,.85))+uSunC*s*g*(1.-.99*uNight),1.);
@@ -432,7 +468,7 @@ void main(){
   highp vec3 day=uEnd>.5?o.rgb:o.rgb*mix(uDim,uLit,v);
   if(uNight>0.){
     highp vec3 lamps=lamplight(q.xyz/q.w,vec3(0.));
-    highp vec3 moon=o.rgb*vec3(.29,.40,.59)*(.78+.22*v)+vec3(.013,.026,.057)*o.a;
+    highp vec3 moon=o.rgb*vec3(.37,.405,.46)*(.78+.22*v)+vec3(.023,.026,.034)*o.a;
     day=mix(day,moon+(o.rgb+.08*o.a)*lamps*.87,uNight);
   }
   o.rgb=day;

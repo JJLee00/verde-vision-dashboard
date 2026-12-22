@@ -80,6 +80,8 @@ try {
     tick(gl, u, { ...view, focal: view.focal * 10 }, 1, false);
     assert.deepEqual(uniforms.lens, lens, "yard zoom keeps the sky field of view");
     assert.deepEqual(uniforms.event, event, "yard zoom keeps the event in place");
+    tick(gl, u, { ...view, W: 1200, H: 720, mid: [460, 330] }, 1, false);
+    assert.deepEqual(uniforms.event, event, "resize keeps the event in its original sky patch");
     ms += duration * 500;
     tick(gl, u, { ...view, fw: [1, 0, 0], rt: [0, 0, 1] }, 1, false);
     assert.deepEqual(uniforms.patch, patch);
@@ -168,3 +170,12 @@ assert.equal(wheelZoom({ deltaMode: 2, deltaY: -1 }), -0.15);
 assert.equal(wheelZoom({ deltaMode: 0, deltaY: 1200 }), 0.18);
 assert.equal(wheelZoom({ deltaMode: 0, deltaY: -2 }, 0.01), -0.02);
 console.log("PASS wheel lines, pages, accelerated scrolling and trackpad zoom");
+
+const { buildingsOf, buildHouses, buildYard } = await load.import("../src/lib/viewer/light/yard.ts");
+const houses = buildingsOf(scene, scene.center, scene.looks);
+const { walls } = buildHouses(houses, false, {walls:true}, "blocks");
+assert.equal(walls.emitters.length, 3 * 4, "two windows and a slider emit light, the solid door does not");
+const poolLamps = buildYard(scene, true).water.emitters;
+assert(poolLamps.length >= 4 && poolLamps.every(Number.isFinite));
+assert(poolLamps.every((v,i) => i % 4 !== 1 || v < 0), "pool lamps sit underwater");
+console.log("PASS glass openings and submerged pool lights");

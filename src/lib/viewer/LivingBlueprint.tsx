@@ -532,7 +532,8 @@ export function LivingBlueprint({
     // the frame edge when you are centred on the bound. Zooming toward the
     // cursor obeys the same limit.
     const PAN_LIMIT = R * 0.9;
-    const V3D = { az: -30, el: onOpeningRef.current ? 10 : 30, dist: R * 2.6, fov: 40 };
+    const skyPreview = process.env.NODE_ENV === "development" && cv.closest("[data-sky-preview]");
+    const V3D = { az: -30, el: skyPreview ? 2 : onOpeningRef.current ? 10 : 30, dist: R * 2.6, fov: 40 };
     const VPLAN = { az: 0, el: 88.5, dist: R * 10.2, fov: 10 };
     // The camera lives OUTSIDE this effect. Editing a design hands down a new
     // `project`, which rebuilds `scene`, which re-runs this whole effect — and

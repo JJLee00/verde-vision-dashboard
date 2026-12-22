@@ -3,7 +3,7 @@
 // Plain on purpose — nothing is on it that nobody asked for. Metres.
 
 import { SIZES, standing, wallsOf, type HouseLook, type OpeningKind, type Wall, type XZ } from "@/lib/house/look";
-import { add, clamp, cross, hex, lerp, M, Mesh, mix, mul, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
+import { add, clamp, cross, hex, lerp, M, MAX_EMITTERS, Mesh, mix, mul, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
 import { boards, drops, hinges, lands, LAST, lids, PITCH, rains, slots, STANDS, stepsOf, tumbles, type Rise, type Rising, type Way } from "./rise";
 import { roofOver, type Roof } from "./roof";
 import { areaOf, fill, offset, within } from "./shape";
@@ -341,8 +341,17 @@ function addOpening(g: Mesh, kind: OpeningKind, at: (x: number, y: number, d: nu
   const h = (t - b) / 2;
   const D = -0.12;
   const bar = (c: V3, size: V3, col: V3, mat: number = M.metal, a = 0) => g.box(c, size, ax, 0.01, mat, col, { cuts: [2, 2, 0], a });
-  const glass = (u0: number, u1: number, v0: number, v1: number, d: number) =>
-    g.grid(6, 6, (p, q) => ({ p: at(lerp(u0, u1, p), lerp(v0, v1, q), d), n: N, c: mix(hex("#a98a72"), hex("#433f55"), smooth(0.05, 0.8, q)) }), M.glass);
+  if (kind !== "door" && kind !== "garage" && g.emitters.length < MAX_EMITTERS * 4) {
+    const center = at(0, m, 0);
+    g.emitters.push(center[0], center[2], N[0], N[2]);
+  }
+  const glass = (u0: number, u1: number, v0: number, v1: number, d: number) => {
+    g.grid(6, 6, (p, q) => ({
+      p: at(lerp(u0, u1, p), lerp(v0, v1, q), d),
+      n: N,
+      c: mix(hex("#a98a72"), hex("#433f55"), smooth(0.05, 0.8, q)),
+    }), M.glass);
+  };
   const frame = (u0: number, u1: number, v0: number, v1: number, d: number, s = 0.035) => {
     const [c, e, q, z] = [(u0 + u1) / 2, (u1 - u0) / 2, (v0 + v1) / 2, (v1 - v0) / 2];
     bar(at(c, v0 + s, d), [e, s, 0.03], BRONZE);

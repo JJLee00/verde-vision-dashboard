@@ -10,7 +10,7 @@ import { MADE } from "@/lib/pool/basin";
 import { BUILDINGS, lookOf, type HouseLooks } from "@/lib/house/look";
 import type { Scene, SceneBasin } from "../scene";
 import { addRoof, addWalls, topOf, type Building } from "./house";
-import { add, clamp, cross, hex, lerp, M, Mesh, mix, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
+import { add, clamp, cross, hex, lerp, M, MAX_EMITTERS, Mesh, mix, noise, norm, rng, shade, smooth, sub, type V3 } from "./mesh";
 import { buildingAt, COPING_AT, COPING_ROUND, drops, lifts, marks, PAVE_OUT, POOL_AT, reachedAt, sinks, SPREAD, spreads, sprouts, STANDS, surfaceAt, type Rise, type Way } from "./rise";
 import { area2, areaOf, contains, edgeDistance, fill, hull, offset, tidy, type XZ } from "./shape";
 
@@ -605,6 +605,21 @@ function tubLevel(b: SceneBasin, p: V3, mid: [number, number]) {
 /** A sheet of still water over a ring. `own` is a tub's: the pool's mirror
  *  isn't at its height. */
 function addWater(g: Mesh, ring: XZ[], y: number, own: boolean) {
+  // Space lights by perimeter so curved edges get the same density as straight walls.
+  const lengths = ring.map(([x,z], i) => {
+    const b = ring[(i+1) % ring.length];
+    return Math.hypot(b[0]-x, b[1]-z);
+  });
+  const perimeter = lengths.reduce((a,b) => a+b, 0);
+  const count = Math.min(MAX_EMITTERS - g.emitters.length/4, Math.max(1, Math.round(perimeter / 6)));
+  let edge = 0, offset = 0;
+  for (let i = 0; i < count && perimeter > 0; i++) {
+    const distance = perimeter * (i + .5) / count;
+    while (offset + lengths[edge] <= distance) offset += lengths[edge++];
+    const a = ring[edge], b = ring[(edge+1) % ring.length];
+    const t = (distance - offset) / lengths[edge];
+    g.emitters.push(lerp(a[0],b[0],t), y - .32, lerp(a[1],b[1],t), own ? .55 : 1);
+  }
   fill(g, ring, 50, (x, z) => ({ p: [x, y, z], n: Y, c: [1, 1, 1] }), 0, own ? 1 : 0);
 }
 

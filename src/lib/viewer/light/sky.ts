@@ -34,11 +34,14 @@ export function skyClock(preview?: HTMLElement | null) {
     // Treat yard zoom like moving closer. Orbit still turns the sky, but
     // the distant stars and meteor trails keep a fixed angular scale.
     const skyFocal = view.H * 1.32;
+    const [mx, my] = view.mid ?? [view.W / 2, view.H / 2];
     const t = performance.now() / 1000;
     if (night && !next) next = t + 10 + Math.random() * 18;
     const trigger = preview?.dataset.trigger ?? "";
     const requested = Number(trigger.split(":")[0]);
-    if (night && (preview ? trigger && trigger !== lastTrigger && events[requested] : t >= next && !still)) {
+    // Keep a meteor above the ridge when only a strip of sky is visible.
+    const skyHeight = my + (view.focal * view.fw[1] - skyFocal * .095) / Math.max(.01, view.up[1]);
+    if (night && skyHeight > view.H * .09 && (preview ? trigger && trigger !== lastTrigger && events[requested] : t >= next && !still)) {
       lastTrigger = trigger;
       const roll = Math.random();
       kind = preview ? requested : events.findIndex((e) => roll < e[1]);
@@ -53,16 +56,18 @@ export function skyClock(preview?: HTMLElement | null) {
         x = (kind === 5 ? 0.5 : 0.32) * view.W;
         y = 0.12 * view.H;
       }
-      drift = (sign * Math.min(view.W * 0.36, view.H * 0.61)) / skyFocal;
+      y = Math.min(y, skyHeight * .38);
+      x = (x - mx) / skyFocal;
+      y = (my - y) / skyFocal;
+      drift = (sign * Math.min(view.W * 0.36, view.H * 0.61, skyHeight * 1.8)) / skyFocal;
     }
     if ((still && !preview) || (kind >= 0 && t - start > events[kind][2])) kind = -1;
-    const [mx, my] = view.mid ?? [view.W / 2, view.H / 2];
     gl.uniformMatrix3fv(u.uStars, false, [...view.rt, ...view.up, ...view.fw]);
     gl.uniform4f(u.uLens, view.W / skyFocal, view.H / skyFocal, mx / skyFocal, (view.H - my) / skyFocal);
     gl.uniform1f(u.uTimeSky, still ? 0 : t % 3600);
     gl.uniform1f(u.uWind, still ? 0 : t * 0.004);
     gl.uniformMatrix3fv(u.uPatch, false, frame);
-    gl.uniform4f(u.uEvent, (x - mx) / skyFocal, (my - y) / skyFocal, drift, kind);
+    gl.uniform4f(u.uEvent, x, y, drift, kind);
     gl.uniform1f(u.uAge, kind < 0 ? 0 : (t - start) / events[kind][2]);
     return kind >= 0;
   };
@@ -115,7 +120,7 @@ vec3 transient(vec3 dir,float px){
     float f=float(i);
     vec3 r=seed3(vec3(f,3.,uEvent.x));
     float age=k==3.?t*3.2-f*.35:t;
-    vec2 a=p,travel=vec2(uEvent.z/px,-abs(uEvent.z/px)*(.19+r.y*.09));
+    vec2 a=p,travel=vec2(uEvent.z/px,-abs(uEvent.z/px)*(.19+(k==4.?.5:r.y)*.09));
     if(k==3.)a-=(r.xy-.5)*abs(travel.x)*vec2(1.2,.27);
     if(k==4.&&i>0){
       age=(age-.53)/.47;
@@ -127,18 +132,18 @@ vec3 transient(vec3 dir,float px){
     float tail=clamp(-dot(delta,travel)/dot(travel,travel),0.,min(age,k==0.?.23:.43));
     float d=length(delta+travel*tail);
     float fade=smoothstep(0.,.12,age)*(1.-smoothstep(.58,1.,age));
-    float radius=k==0.||i>0?.72:k==1.?1.:1.55;
+    float radius=k==0.||i>0?.94:k==1.?1.14:1.55;
     float streak=exp(-d*d/(radius*radius))+.21*exp(-d/(radius*3.));
     c+=(k==2.||k==4.?vec3(1.,.68,.31):vec3(.72,.88,1.))*fade*
-      (streak*exp(-tail*10.)+.56*exp(-length(delta)/(radius*2.6)));
+      (streak*exp(-tail*10.)*(1.-smoothstep(.15,.23,tail))+.43*exp(-length(delta)/(radius*3.4)));
   }
   return c;
 }
 vec3 firmament(vec2 uv,vec3 dir){
   float px=uLens.y/uPage.y;
   float h=smoothstep(.04,.99,uv.y);
-  vec3 sky=mix(vec3(.055,.081,.145),vec3(.019,.036,.096),h);
-  sky+=vec3(.077,.069,.108)*exp(-pow(abs(uv.y-.49)*3.9,2.));
+  vec3 sky=mix(vec3(.068,.074,.092),vec3(.022,.025,.039),h);
+  sky+=vec3(.104,.076,.079)*exp(-pow(abs(uv.y-.49)*3.9,2.));
   vec2 field=vec2(dot(dir,vec3(.85,-.34,.41)),dot(dir,normalize(vec3(.36,.91,.015))));
   float dust=0.,amp=.48;
   vec2 a=field*8.;
@@ -152,7 +157,7 @@ vec3 firmament(vec2 uv,vec3 dir){
   // Keep the yard's feathered edges and foreground clear of sky detail.
   // Looking up reveals the sky all the way to the bottom of the frame.
   float visibility=max(smoothstep(.53,.81,uv.y),smoothstep(.015,.18,dir.y));
-  sky+=visibility*(mix(vec3(.055,.10,.195),vec3(.18,.109,.186),dust)*milk+vec3(.027,.038,.066)*dust);
+  sky+=visibility*(mix(vec3(.068,.086,.116),vec3(.14,.108,.135),dust)*milk+vec3(.032,.036,.046)*dust);
   sky+=smoothstep(.42,.97,uDusk)*visibility*(stars(dir,76.,px)+stars(dir,144.,px)*(.36+.52*milk)+transient(dir,px));
   return sky;
 }
@@ -270,7 +275,7 @@ vec3 desertFloor(vec3 ray,vec3 base){
     sand=PAINTED_DESERT+soil*.35;
   #endif
   soil-=.066*wash;
-  vec3 moon=vec3(.09,.118,.218)+soil*.48+grit*.23;
+  vec3 moon=vec3(.118,.12,.143)+soil*.48+grit*.23;
   vec3 basin=mix(sand,moon,uDusk);
   // Atmospheric colour belongs near the horizon, even in a high orbit.
   float dayHaze=1.-smoothstep(0.,.065,slope);
@@ -287,7 +292,7 @@ vec3 skyline(vec2 uv,vec3 skyRay,float h,float edge,vec3 base){
     vec2 cover=1.-smoothstep(vec2(farPeak,nearPeak)-edge,vec2(farPeak,nearPeak)+edge,vec2(h));
     float haze=smoothstep(-.025,.055,h);
     day=mix(day,vec3(.735,.71,.74),cover.x*haze);
-    night=mix(night,vec3(.099,.115,.209),cover.x*smoothstep(-.03,.012,h));
+    night=mix(night,vec3(.129,.124,.151),cover.x*smoothstep(-.03,.012,h));
     // Four Peaks sits between the distant range and the near foothills,
     // fixed to the opening bearing. Broad shoulders, a deeper
     // central saddle and the high eastern pair follow the reference profile.
@@ -313,10 +318,10 @@ vec3 skyline(vec2 uv,vec3 skyRay,float h,float edge,vec3 base){
       float summit=.00110*crest+.028*(ridge(bearing*35.)-.05);
       float mask=(1.-smoothstep(summit-edge,summit+edge,h))*smoothstep(.80,.93,dot(bearing,uRange));
       day=mix(day,vec3(.676,.667,.725),mask*haze);
-      night=mix(night,vec3(.081,.098,.181),mask);
+      night=mix(night,vec3(.101,.103,.13),mask);
     }
     day=mix(day,vec3(.61,.62,.70),cover.y*haze);
-    night=mix(night,vec3(.055,.072,.145),cover.y*smoothstep(-.03,.012,h));
+    night=mix(night,vec3(.068,.073,.095),cover.y*smoothstep(-.03,.012,h));
   }
   return mix(base,mix(day,night,uDusk),smoothstep(0.,.022,h));
 }
@@ -328,7 +333,7 @@ vec3 landscape(vec2 uv,vec3 paper,float clear){
   vec3 skyRay=normalize(uStars*vec3(plane,1.));
   float h=ray.y/length(vec3(plane,1.));
   float edge=1.25*uLens.y/uPage.y;
-  vec3 base=mix(vec3(.88,.796,.731),vec3(.073,.089,.162),uDusk);
+  vec3 base=mix(vec3(.88,.796,.731),vec3(.093,.094,.115),uDusk);
   vec3 scene=base;
   if(h<edge) scene=desertFloor(normalize(ray),base);
   if(h>-edge) scene=mix(scene,skyline(uv,skyRay,h,edge,base),smoothstep(-edge,edge,h));
