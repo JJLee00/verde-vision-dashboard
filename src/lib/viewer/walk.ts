@@ -1,3 +1,6 @@
+// Negative pitch looks above the horizon, in both orbit and walk.
+export const SKY_LIMIT = -12;
+
 // A temporary, level walking plane in the viewer's world coordinates (feet).
 export class WalkCamera {
   readonly keys = new Set<string>();
@@ -25,7 +28,7 @@ export class WalkCamera {
 
   look(dx: number, dy: number) {
     this.az -= dx * .3;
-    this.pitch = Math.max(-82, Math.min(82, this.pitch + dy * .3));
+    this.pitch = Math.max(SKY_LIMIT, Math.min(82, this.pitch + dy * .3));
   }
 
   private vx = 0;
@@ -53,7 +56,7 @@ export class WalkCamera {
     const dt = Math.min(.08, seconds);
     const key = (name: string) => Number(this.keys.has(name));
     this.az -= (key("arrowright") - key("arrowleft")) * 120 * dt;
-    this.pitch = Math.max(-82, Math.min(82, this.pitch + (key("arrowdown") - key("arrowup")) * 85 * dt));
+    this.pitch = Math.max(SKY_LIMIT, Math.min(82, this.pitch + (key("arrowdown") - key("arrowup")) * 85 * dt));
     const forward = key("w") - key("s");
     const right = key("d") - key("a");
     const a = this.az * Math.PI / 180;

@@ -745,6 +745,7 @@ uniform vec2 uView;
 uniform float uGold;
 uniform float uSeg;
 uniform float uRagged;
+uniform float uWalkFocal;
 layout(location = 0) in vec3 iC;
 layout(location = 1) in vec2 iR;
 layout(location = 2) in vec4 iCol;
@@ -764,6 +765,22 @@ void main() {
   if (cc.w < 1.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vC = vec4(0.0);
+    return;
+  }
+  // The illustration's local map becomes unbounded when a canopy
+  // straddles the eye plane. In Walk, draw a bounded disc at its depth.
+  if (uWalkFocal > 0.0) {
+    float radius = max(iR.x, iR.y);
+    int corner = gl_VertexID % 3;
+    if (corner > 0) {
+      int r = (gl_VertexID / 3 + corner - 1) % int(uSeg);
+      float t = float(r) / uSeg * TAU;
+      vec2 offset = iR * vec2(cos(t), sin(t)) * (uRagged > 0.5 ? jit(r) : 1.0);
+      cc.xy += 2.0 * uWalkFocal * offset / uView;
+    }
+    gl_Position = cc;
+    vC = uGold > 0.5 ? iGold : iCol;
+    vC.a *= smoothstep(1.0, 2.8, cc.w - radius);
     return;
   }
   vec2 q = scr(iC);
@@ -986,6 +1003,7 @@ uniform vec3 uEye;
 uniform float uGold;
 uniform float uShape;
 uniform float uS;
+uniform vec2 uWalkSize;
 uniform float uWd;
 uniform float uCull;
 uniform vec3 uCentre;
@@ -1004,7 +1022,11 @@ const int CORNER[6] = int[](0, 1, 2, 0, 2, 3);
 void main() {
   vec3 w = iC + iO;
   vec4 cc = uM * vec4(iC, 1.0);
-  bool off = cc.w < 1.0;
+  // Test the actual leaf, not the centre of its cluster. A cluster
+  // can be in front of the eye while some of its leaves are behind it.
+  vec4 cw = uM * vec4(w, 1.0);
+  bool walking = uWalkSize.x >= 0.0;
+  bool off = walking ? cw.w <= 1.0 : cc.w < 1.0;
   if (uCull > 1.5) {
     vec3 e = uEye - w;
     off = off || dot(iN, e) < -uSlack * length(e);
@@ -1018,12 +1040,13 @@ void main() {
   }
   vec2 q = scr(iC);
   mat3x2 J = mat3x2(scr(iC + vec3(1.0, 0.0, 0.0)) - q, scr(iC + vec3(0.0, 1.0, 0.0)) - q, scr(iC + vec3(0.0, 0.0, 1.0)) - q);
-  vec2 p = q + J * iO;
+  vec2 p = walking ? scr(w) : q + J * iO;
+  float size = walking ? max(uWalkSize.x / cw.w, uWalkSize.y) : uS;
   int k = CORNER[gl_VertexID % 6];
   vec2 at;
   if (uShape > 1.5) {
     // Thickest a quarter of the way up, tapering to its tip.
-    vec2 d = J * iD;
+    vec2 d = walking ? scr(w + iD) - p : J * iD;
     float l = length(d);
     if (l == 0.0) l = 1.0;
     vec2 s = vec2(-d.y, d.x) * (max(l * 0.09, 0.6) / l);
@@ -1031,18 +1054,18 @@ void main() {
   } else if (uShape > 0.5) {
     vec2 f = uFinger[gl_VertexID / 6];
     float a = iA + f.x;
-    vec2 d = vec2(cos(a), sin(a)) * uS * f.y;
+    vec2 d = vec2(cos(a), sin(a)) * size * f.y;
     vec2 s = vec2(-d.y, d.x) * 0.12;
     at = k == 0 ? vec2(0.0) : k == 1 ? 0.45 * d + s : k == 2 ? d : 0.45 * d - s;
   } else {
-    vec2 u = vec2(cos(iA), sin(iA)) * uS;
+    vec2 u = vec2(cos(iA), sin(iA)) * size;
     vec2 s = vec2(-u.y, u.x) * uWd;
     at = k == 0 ? u : k == 1 ? s : k == 2 ? -u : -s;
   }
   p += at;
-  vec4 cw = uM * vec4(w, 1.0);
   gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, clamp(cw.z / max(cw.w, 1.0), -1.0, 1.0), 1.0);
   vC = uGold > 0.5 ? iGold : iCol;
+  if (walking) vC.a *= smoothstep(1.0, 3.5, cw.w);
 }`;
 
 // Paving's hatch and dots, laid on screen as the canvas lays them: from
@@ -1184,13 +1207,14 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
   const ellipse = program(ELLIPSE_VS, FILL_FS, ["uM", "uView", "uEye", "uFw", "uLJ", "uMode", "uGold", "uSeg", "uA"]);
   const flower = program(FLOWER_VS, FLOWER_FS, ["uM", "uView", "uEye", "uFw", "uJ", "uFJ", "uStyle", "uBias", "uPal", "uDpr", "uPass", "uA"]);
   const pattern = program(PATTERN_VS, PATTERN_FS, ["uM", "uBox", "uDots", "uDpr", "uH", "uCol"]);
-  const lobe = program(LOBE_VS, FILL_FS, ["uM", "uView", "uGold", "uSeg", "uRagged", "uA"]);
+  const lobe = program(LOBE_VS, FILL_FS, ["uM", "uView", "uGold", "uSeg", "uRagged", "uWalkFocal", "uA"]);
   const fleck = program(FLECK_VS, FILL_FS, [
     "uM",
     "uView",
     "uEye",
     "uGold",
     "uShape",
+    "uWalkSize",
     "uS",
     "uWd",
     "uCull",
@@ -1633,6 +1657,7 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
       gl.useProgram(lobe.p);
       gl.uniformMatrix4fv(lobe.u.uM, false, M);
       gl.uniform2f(lobe.u.uView, W, H);
+      gl.uniform1f(lobe.u.uWalkFocal, view.walking ? focal : 0);
       gl.useProgram(fleck.p);
       gl.uniformMatrix4fv(fleck.u.uM, false, M);
       gl.uniform2f(fleck.u.uView, W, H);
@@ -2177,6 +2202,8 @@ export function createGLLayer(cv: HTMLCanvasElement, host?: WebGL2RenderingConte
                 }
               }
               gl.uniform1f(fleck.u.uShape, shape);
+              const mul = op.mul * (shape !== op.shape ? .6 : 1);
+              gl.uniform2f(fleck.u.uWalkSize, view.walking ? focal * op.ft * grown * mul : -1, op.floor * mul);
               gl.uniform1f(fleck.u.uS, size);
               gl.uniform1f(fleck.u.uWd, op.wd);
               gl.uniform1f(fleck.u.uCull, op.cull);

@@ -1,5 +1,5 @@
 // The 3D view in late light: low sun with soft shadows, light from the
-// whole sky, one bounce off whatever the sun hits, and a lens that settles
+// whole sky, one bounce off whatever the sun hits, and edge smoothing
 // when you stop. It stands in for gl/layer.ts, and draws with it: that
 // layer's own plants, untouched, in this yard. Other looks (`STYLES`) put
 // their own colours on the same yard, sun and shadows.
@@ -483,28 +483,17 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
   };
   const NO_YARD: GLYard = { ground: { pts: [[0, 0], [0, 0], [0, 0]], x0: 0, x1: 0, z0: 0, z1: 0 }, boundary: [], features: [], hardscape: [], pools: [], removals: [] };
 
-  /** The camera, in metres. `k` picks a spot in the pixel and on the lens. */
-  const camera = (k: number, w: number, h: number, sharp = false) => {
+  /** The camera, in metres. `k` picks a spot in the pixel. */
+  const camera = (k: number, w: number, h: number) => {
     const v = now!.view;
     const eye: V3 = [(v.eye[0] - mid[0]) * FT, v.eye[1] * FT, (v.eye[2] - mid[1]) * FT];
     const [x, y, z] = [v.rt, v.up, v.fw.map((q) => -q)];
     const [sx, sy] = [(2 * v.focal) / v.W, (2 * v.focal) / v.H];
-    // What it's focused on: the ground in the middle of the view.
-    const far = v.fw[1] < -0.02 ? -eye[1] / v.fw[1] : 60;
     const size = stage?.yard ? Math.hypot(stage.yard.reach / 0.86, 10) : 60;
     const away = Math.hypot(...eye);
-    let e = eye;
-    let [ox, oy] = [0, 0];
-    if (k > 0) {
-      const r = sharp || v.walking ? 0 : Math.sqrt(halton(k, 5)) * 0.0035 * far * Math.min(1, (v.H / v.focal) * 0.9);
-      const t = halton(k, 7) * 2 * Math.PI;
-      const [lx, ly] = [Math.cos(t) * r, Math.sin(t) * r];
-      e = eye.map((q, i) => q + x[i] * lx + y[i] * ly);
-      // The lens moves but the picture stays framed on the same plane, so
-      // only near and far soften.
-      ox = ((halton(k, 2) - 0.5) * 2) / w - (lx * sx) / far;
-      oy = ((halton(k, 3) - 0.5) * 2) / h - (ly * sy) / far;
-    }
+    // Keep the eye fixed so subpixel sampling smooths edges at every depth.
+    let ox = k > 0 ? ((halton(k, 2) - 0.5) * 2) / w : 0;
+    let oy = k > 0 ? ((halton(k, 3) - 0.5) * 2) / h : 0;
     const near = Math.max(0.25, away - size);
     const back = Math.max(away + size, near + 20);
     if (v.mid) {
@@ -512,7 +501,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       oy -= 1 - (2 * v.mid[1]) / v.H;
     }
     const pr = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, ox, oy, -(back + near) / (back - near), -1, 0, 0, (-2 * back * near) / (back - near), 0]);
-    return { e, vp: mul4(pr, lookFrom(e, x, y, z)), foc: [sx / 2, sy / 2] };
+    return { e: eye, vp: mul4(pr, lookFrom(eye, x, y, z)), foc: [sx / 2, sy / 2] };
   };
 
   /* ── today's drawing ── */
@@ -1226,7 +1215,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     };
     const paint = (T: Target, k: number) => {
       const own = styled();
-      const c = camera(k, T.w, T.h, !!own);
+      const c = camera(k, T.w, T.h);
       const px = T.w / now!.view.W;
       const taps = T.quick ? EASE[ease].taps : lite ? 8 : 12;
       const area = !own && wet[0].ni && (clock === STILL || filled(clock) > 0) ? poolBox(c.vp, T.mw, T.mh) : [0, 0, 0, 0];

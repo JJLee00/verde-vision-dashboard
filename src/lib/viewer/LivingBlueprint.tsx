@@ -1,6 +1,6 @@
 "use client";
 import { Footsteps } from "./footsteps";
-import { WalkCamera } from "./walk";
+import { WalkCamera, SKY_LIMIT } from "./walk";
 import { growTerra } from "../terra-models";
 import { growWhalesTongueAgave } from "./bodies/WhalesTongueAgave";
 import { growOctopusAgave } from "./bodies/OctopusAgave";
@@ -519,7 +519,6 @@ export function LivingBlueprint({
     // whole acre at the other. The old ceiling of 2.6 was the reason the
     // viewer felt stuck.
     const ZOOM_MIN = 0.3;
-    const SKY_LIMIT = -70;
     const EYE_HEIGHT = 1.5; // feet above grade
 
     const R = scene.radius;
