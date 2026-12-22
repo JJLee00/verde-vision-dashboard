@@ -27,10 +27,10 @@ export type OrgMember = {
 
 // The caller's org membership, or null if they have none (pre-007
 // database, or an auth user created outside the invite flow).
-export async function getMembership(
+export async function getOrgRole(
   supabase: ServerClient,
   userId: string
-): Promise<Membership | null> {
+): Promise<Pick<Membership, "orgId" | "role"> | null> {
   const { data: member, error } = await supabase
     .from("org_members")
     .select("org_id, role")
@@ -38,23 +38,33 @@ export async function getMembership(
     .maybeSingle();
   if (error || !member) return null;
 
+  return { orgId: member.org_id, role: member.role };
+}
+
+export async function getMembership(
+  supabase: ServerClient,
+  userId: string
+): Promise<Membership | null> {
+  const member = await getOrgRole(supabase, userId);
+  if (!member) return null;
+
   // Fetched separately so a pre-011 database (no max_designers column)
   // still yields a membership — just with the Team UI disabled.
   const [nameRes, capRes] = await Promise.all([
     supabase
       .from("organizations")
       .select("name")
-      .eq("id", member.org_id)
+      .eq("id", member.orgId)
       .maybeSingle(),
     supabase
       .from("organizations")
       .select("max_designers")
-      .eq("id", member.org_id)
+      .eq("id", member.orgId)
       .maybeSingle(),
   ]);
 
   return {
-    orgId: member.org_id,
+    orgId: member.orgId,
     role: member.role,
     orgName: nameRes.data?.name ?? null,
     maxDesigners: capRes.data?.max_designers ?? 3,

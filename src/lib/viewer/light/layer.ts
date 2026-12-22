@@ -142,8 +142,6 @@ const ROOM = 14;
 /** Past this it can't keep to sixty. Between the two it may only be taking
  *  its time: a card with little to do slows itself down to save power. */
 const OVER = 20;
-/** The fewest of the page's own pixels it's ever drawn with. */
-const LEAST = 0.56;
 /** How far down those a computer had to go, kept so it needn't find out
  *  again. It may only have been busy with something else, so after a day it's
  *  given another go at the one above, and after a week at them all. */
@@ -396,7 +394,18 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, w, h);
     return b;
   };
-  const SAMPLES = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number);
+  // ANGLE can expose different sample counts for float colour and depth.
+  // Query once per context. Zero uses ordinary single-sample storage.
+  const samplesFor = (format: number): Int32Array =>
+    gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? new Int32Array();
+  const depthSamples = samplesFor(gl.DEPTH24_STENCIL8);
+  const common = samplesFor(gl.RGBA8).filter(n => n <= 4 && depthSamples.includes(n));
+  const SAMPLES = Math.max(0, ...common);
+  const floatSamples = samplesFor(gl.RGBA16F);
+  const motionSamples = EASE.map(({ soft }) =>
+    Math.max(0, ...common.filter(n => n <= soft && floatSamples.includes(n)))
+  );
+  const maxSide = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number;
   const bind = (pr: Prog, name: string, unit: number, t: WebGLTexture | null) => {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -1086,7 +1095,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
         fbs.forEach((f) => gl.deleteFramebuffer(f));
       };
       if (quick) {
-        const soft = Math.min(SAMPLES, EASE[ease].soft);
+        const soft = motionSamples[ease];
         const zs = manyDepth(w, h, soft);
         const [a, b] = [many(w, h, gl.RGBA16F, zs, soft), many(w, h, gl.RGBA8, zs, soft)];
         rbs.push(zs, a.c, b.c);
@@ -1114,7 +1123,7 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
       return target(Math.max(4, Math.round(W * k)), Math.max(4, Math.round(H * k)), isQuick);
     };
     const fullSet = () => (full ??= sized(lite ? 2.4e6 : 3.8e6, false));
-    const quickSet = () => (quick ??= sized(Math.max(EASE[ease].px, (LEAST * W * H) / (dpr * dpr)), true));
+    const quickSet = () => (quick ??= sized(EASE[ease].px, true));
 
     const shadowOf = (pr: Prog, taps: number, unit: number) => {
       const texel = (2 * RAD) / SH;
@@ -1814,6 +1823,8 @@ function createLightLayer(cv: HTMLCanvasElement, small: boolean, look: ViewLook)
     },
     gpu,
     resize(w, h, s) {
+      // Bound the final composite and full-size attachments on scaled UHD desktops.
+      s = Math.min(s, Math.sqrt(5e6 / Math.max(1, w * h)), maxSide / Math.max(1, w, h));
       dpr = s;
       const [a, b] = [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))];
       if (cv.width !== a || cv.height !== b) {

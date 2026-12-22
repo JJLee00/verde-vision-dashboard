@@ -1,7 +1,7 @@
 import { liveCatalog } from "@/lib/terra-catalog";
 import { CatalogRefresh } from "../catalog-refresh";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { dashboardSession } from "@/lib/supabase/server";
 import { splitCatalog, aggregateUsage, coverage } from "@/lib/price-stats";
 import { PricesScreen } from "./prices-screen";
 import { PriceSheets } from "./price-sheets";
@@ -17,11 +17,7 @@ export type PriceSheet = {
 };
 
 export default async function PlantPricesPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
 
   if (!user) {
     redirect("/login");

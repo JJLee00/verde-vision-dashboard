@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { canUseTerra } from "@/lib/terra-admin";
 import Link from "next/link";
 import { DashboardNav } from "./nav";
@@ -40,7 +41,8 @@ function Brand({ stacked = false }: { stacked?: boolean }) {
   );
 }
 
-function InternalTools({ horizontal = false }: { horizontal?: boolean }) {
+async function InternalTools({ horizontal = false }: { horizontal?: boolean }) {
+  if (!(await canUseTerra())) return null;
   return (
     <nav aria-label="Internal tools" className={horizontal
       ? "ml-3 flex items-center gap-1 border-l border-rule pl-4 pr-5"
@@ -60,10 +62,9 @@ function InternalTools({ horizontal = false }: { horizontal?: boolean }) {
   );
 }
 
-export default async function DashboardLayout({
+export default function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const terra = await canUseTerra();
   return (
     <div className="min-h-screen lg:flex">
       <DashboardChrome>
@@ -74,7 +75,7 @@ export default async function DashboardLayout({
             </p>
             <DashboardNav />
           </div>
-          {terra && <InternalTools />}
+          <Suspense fallback={null}><InternalTools /></Suspense>
           <div className="border-t border-rule pt-3">
             <SignOutButton />
           </div>
@@ -88,7 +89,7 @@ export default async function DashboardLayout({
             <div className="overflow-x-auto px-3 py-2">
               <div className="flex w-max items-center">
                 <DashboardNav horizontal />
-                {terra && <InternalTools horizontal />}
+                <Suspense fallback={null}><InternalTools horizontal /></Suspense>
               </div>
             </div>
             <div className="pointer-events-none absolute right-0 top-0 h-full w-8 bg-gradient-to-l from-paper to-transparent" />

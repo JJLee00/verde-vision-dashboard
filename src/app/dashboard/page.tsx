@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/server";
-import { getMembership, getOrgMembers, memberName } from "@/lib/org";
+import { dashboardSession } from "@/lib/supabase/server";
+import { getOrgRole, getOrgMembers, memberName } from "@/lib/org";
 import { SearchBar } from "./search-bar";
 import { StatusFilter } from "./status-filter";
 import { NewProjectButton } from "./project-details-dialog";
@@ -12,14 +12,6 @@ import { DesignerFilter } from "./designer-filter";
 import { ShareLinkButtons } from "./share-buttons";
 import { StatsRow, type ProjectLite } from "./stats-row";
 import { TeamPerformance, type TeamRow } from "./team-performance";
-
-type Estimate = {
-  id: string;
-  file_name: string;
-  file_path: string;
-  row_count: number | null;
-  created_at: string;
-};
 
 type Project = {
   id: string;
@@ -32,7 +24,7 @@ type Project = {
   blueprint_path: string | null;
   project_json_updated_at: string | null;
   client_id: string;
-  plant_estimates: Estimate[];
+  plant_estimates: { created_at: string }[];
 };
 
 type ProjectSummary = {
@@ -181,11 +173,7 @@ export default async function DashboardPage({
     designer?: string;
   }>;
 }) {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
 
   if (!user) {
     redirect("/login");
@@ -197,13 +185,11 @@ export default async function DashboardPage({
   // Owners of a multi-member org get the grouped team view; everyone
   // else (designers, single-member orgs, pre-007 databases) keeps the
   // flat list exactly as before.
-  const membership = await getMembership(supabase, user.id);
-  const members =
-    membership?.role === "owner"
-      ? await getOrgMembers(supabase, membership.orgId)
-      : [];
-  const groupedMode = membership?.role === "owner" && members.length > 1;
-  const designerFilter = groupedMode && designer ? designer : null;
+  const membershipPromise = getOrgRole(supabase, user.id);
+  const membersPromise = membershipPromise.then((member) =>
+    member?.role === "owner" ? getOrgMembers(supabase, member.orgId) : []
+  );
+  const designerFilter = designer && (await membersPromise).length > 1 ? designer : null;
 
   // Deleted projects are hidden here and in every stat below. The row and
   // everything it owns still exist (migration 018) so an owner can restore
@@ -211,14 +197,15 @@ export default async function DashboardPage({
   let query = supabase
     .from("projects")
     .select(
-      "id, name, description, status, created_at, project_date, estimate_amount, blueprint_path, project_json_updated_at, client_id, plant_estimates(id, file_name, file_path, row_count, created_at)"
+      "id, name, description, status, created_at, project_date, estimate_amount, blueprint_path, project_json_updated_at, client_id, plant_estimates(created_at)"
     )
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .order("created_at", {
       referencedTable: "plant_estimates",
       ascending: false,
-    });
+    })
+    .limit(1, { referencedTable: "plant_estimates" });
 
   if (q) {
     query = query.ilike("name", `%${q}%`);
@@ -246,50 +233,41 @@ export default async function DashboardPage({
     summaryQuery = summaryQuery.eq("client_id", designerFilter);
   }
 
-  let timeQuery = supabase
+  // Read tracked time once for the whole team, even when comparing a designer.
+  let teamQuery = supabase
     .from("projects")
-    .select("modeSeconds:project_json->modeSeconds")
+    .select("client_id, status, estimate_amount, modeSeconds:project_json->modeSeconds")
     .is("deleted_at", null);
-  if (cutoff) {
-    timeQuery = timeQuery.gte("created_at", cutoff);
-  }
-  if (designerFilter) {
-    timeQuery = timeQuery.eq("client_id", designerFilter);
-  }
+  if (cutoff) teamQuery = teamQuery.gte("created_at", cutoff);
 
-  // Owner-only per-designer breakdown. Same period as the stat row, but
-  // never narrowed by the designer filter — the table always shows the
-  // whole team so the master can compare everyone side by side.
   type TeamProject = {
     client_id: string;
     status: string;
     estimate_amount: number | null;
     modeSeconds: Record<string, number> | null;
   };
-  const teamPromise = groupedMode
-    ? (() => {
-        let tq = supabase
-          .from("projects")
-          .select(
-            "client_id, status, estimate_amount, modeSeconds:project_json->modeSeconds"
-          )
-          .is("deleted_at", null);
-        if (cutoff) tq = tq.gte("created_at", cutoff);
-        return tq.returns<TeamProject[]>();
-      })()
-    : Promise.resolve({ data: null as TeamProject[] | null });
-
+  // Keep optional columns separate so older databases still render the list.
   const [
     { data: projects, error },
     { data: allProjects },
-    { data: timeRows },
     { data: teamProjects },
+    { data: planRows },
+    { data: coverRows },
+    membership,
+    members,
   ] = await Promise.all([
     query.returns<Project[]>(),
     summaryQuery.returns<ProjectSummary[]>(),
-    timeQuery.returns<{ modeSeconds: Record<string, number> | null }[]>(),
-    teamPromise,
+    teamQuery.returns<TeamProject[]>(),
+    supabase.from("projects").select("id, project_json_updated_at, share_token, crew_token").is("deleted_at", null),
+    supabase.from("projects").select("id, cover_path").is("deleted_at", null),
+    membershipPromise,
+    membersPromise,
   ]);
+  const groupedMode = membership?.role === "owner" && members.length > 1;
+  const timeRows = designerFilter
+    ? teamProjects?.filter((row) => row.client_id === designerFilter)
+    : teamProjects;
 
   const totalCount = allProjects?.length ?? 0;
   const toLite = (p: ProjectSummary): ProjectLite => ({
@@ -327,9 +305,6 @@ export default async function DashboardPage({
 
   // Same tolerance for the 3D plan column (migration 008): the viewer
   // button only lights up once the headset has synced a project JSON.
-  const { data: planRows } = await supabase
-    .from("projects")
-    .select("id, project_json_updated_at, share_token, crew_token");
   const has3DPlan = new Set(
     (planRows ?? [])
       .filter((r) => Boolean(r.project_json_updated_at))
@@ -344,13 +319,11 @@ export default async function DashboardPage({
   );
 
   // Cover photos (migration 009), also tolerant.
-  const { data: coverRows } = await supabase
-    .from("projects")
-    .select("id, cover_path");
+  const visibleIds = new Set(projects?.map((project) => project.id));
   const coverPathById = new Map<string, string>(
     (coverRows ?? [])
       .filter((r): r is { id: string; cover_path: string } =>
-        Boolean(r.cover_path)
+        visibleIds.has(r.id) && Boolean(r.cover_path)
       )
       .map((r) => [r.id, r.cover_path])
   );
@@ -601,12 +574,15 @@ export default async function DashboardPage({
                     <div className="group relative h-full min-h-60 shrink-0 overflow-hidden rounded-[10px] border border-rule bg-ink/[0.05] md:w-80 lg:w-96">
                       {url ? (
                         <Link
+                          prefetch={false}
                           href={`/dashboard/projects/${project.id}`}
                           className="block h-full w-full"
                           aria-label={`Open ${project.name}`}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={url}
                             alt=""
                             className="absolute inset-0 h-full w-full object-cover"
@@ -614,6 +590,7 @@ export default async function DashboardPage({
                         </Link>
                       ) : canEditCover ? null : (
                         <Link
+                          prefetch={false}
                           href={`/dashboard/projects/${project.id}`}
                           className="block h-full w-full"
                           aria-label={`Open ${project.name}`}
@@ -637,6 +614,7 @@ export default async function DashboardPage({
                     <div>
                       <h3 className="font-serif text-[1.65rem] text-ink">
                         <Link
+                          prefetch={false}
                           href={`/dashboard/projects/${project.id}`}
                           className="transition hover:text-accent-dim"
                         >
@@ -687,6 +665,7 @@ export default async function DashboardPage({
                           longer a dead-looking total when no PDF was made. */}
                       {project.estimate_amount != null ? (
                         <Link
+                          prefetch={false}
                           href={`/dashboard/projects/${project.id}/estimate`}
                           title="Open the estimate"
                           className="font-mono text-sm font-semibold text-accent underline decoration-accent-soft underline-offset-4 transition hover:text-accent-bright"
@@ -714,6 +693,7 @@ export default async function DashboardPage({
                     <StatCell label="Design">
                       {has3DPlan.has(project.id) ? (
                         <Link
+                          prefetch={false}
                           href={`/dashboard/projects/${project.id}/site-plan`}
                           className="font-semibold text-accent underline decoration-accent-soft underline-offset-4 transition hover:text-accent-bright"
                         >

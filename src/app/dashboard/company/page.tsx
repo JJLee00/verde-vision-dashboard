@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getMembership } from "@/lib/org";
+import { dashboardSession } from "@/lib/supabase/server";
+import { getOrgRole } from "@/lib/org";
 import { CompanyForm, type CompanyProfile } from "./company-form";
 
 // Company profile: what goes on every document the dashboard sends out.
@@ -29,13 +29,10 @@ const BLANK: CompanyProfile = {
 };
 
 export default async function CompanyPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
   if (!user) redirect("/login");
 
-  const membership = await getMembership(supabase, user.id);
+  const membership = await getOrgRole(supabase, user.id);
 
   // No org means a pre-007 account or a user created outside the invite
   // flow. Nothing to brand, and nothing useful to offer them here.

@@ -1,4 +1,5 @@
 "use client";
+import { wheelZoom } from "@/lib/viewer/wheel";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
 import { BASEMAPS, LOT_LINES, MAX_NATIVE_ZOOM } from "@/lib/blueprint/esri";
@@ -678,7 +679,7 @@ export function Sheet({
       setView((v) => {
         if (!v) return v;
         const s = { w: r.width, h: r.height };
-        const ppm = clampZoom(v.ppm * Math.exp(-e.deltaY * k), zoomRef.current, v.ppm);
+        const ppm = clampZoom(v.ppm * Math.exp(-wheelZoom(e, k)), zoomRef.current, v.ppm);
         const [px, pz] = toPlan(v, s, at);
         return { ppm, cx: px - (at[0] - s.w / 2) / ppm, cz: pz - (at[1] - s.h / 2) / ppm };
       });

@@ -266,6 +266,7 @@ export function PlantLibrary({
                         alt={p.name}
                         className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.04]"
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : p.photoUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
@@ -274,6 +275,7 @@ export function PlantLibrary({
                         alt={p.name}
                         className="h-full w-full rounded-[10px] object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : p.custom ? (
                       <SymbolGlyph

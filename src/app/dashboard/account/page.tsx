@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { dashboardSession } from "@/lib/supabase/server";
 import { getMembership, getOrgMembers, memberName } from "@/lib/org";
 import { TeamManager, type MemberLite } from "./team";
 
@@ -10,11 +10,7 @@ const longDate = new Intl.DateTimeFormat("en-US", {
 });
 
 export default async function AccountPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
 
   if (!user) {
     redirect("/login");

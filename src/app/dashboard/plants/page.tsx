@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { dashboardSession } from "@/lib/supabase/server";
 import { liveCatalog } from "@/lib/terra-catalog";
 import { CatalogRefresh } from "../catalog-refresh";
 import type { CatalogPlant } from "@/lib/price-stats";
@@ -16,11 +16,7 @@ import { PlantLibrary } from "./plant-library";
 const MISSING_TABLE = new Set(["42P01", "PGRST205"]);
 
 export default async function PlantLibraryPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
 
   if (!user) {
     redirect("/login");

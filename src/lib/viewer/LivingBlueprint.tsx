@@ -1,4 +1,5 @@
 "use client";
+import { wheelZoom } from "@/lib/viewer/wheel";
 import { Footsteps } from "./footsteps";
 import { WalkCamera, SKY_LIMIT } from "./walk";
 import { smooth } from "./light/mesh";
@@ -7186,11 +7187,11 @@ export function LivingBlueprint({
       cam.tween = undefined;
       stopCoast();
       if (stateRef.current.mode === "3d") {
-        dolly(Math.exp(e.deltaY * .0015), ...canvasXY(e));
+        dolly(Math.exp(wheelZoom(e)), ...canvasXY(e));
         return;
       }
       const before = tgt.zoom;
-      const next = clamp(before * Math.exp(-e.deltaY * 0.0015), ZOOM_MIN, 10);
+      const next = clamp(before * Math.exp(-wheelZoom(e)), ZOOM_MIN, 10);
       if (next === before) return;
       tgt.zoom = next;
       // Zoom toward what the cursor is over, not the middle of the screen:

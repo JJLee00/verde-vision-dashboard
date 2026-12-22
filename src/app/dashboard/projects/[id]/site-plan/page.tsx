@@ -1,8 +1,8 @@
 import { SkyPreview } from "./sky-preview";
 import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getMembership } from "@/lib/org";
+import { dashboardSession } from "@/lib/supabase/server";
+import { getOrgRole } from "@/lib/org";
 import { FIXTURE_PROJECT, lightingFixture } from "@/lib/viewer/fixture";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
 import { pricesFromRows } from "@/lib/price-book";
@@ -70,11 +70,7 @@ export default async function SitePlanPage({
     );
   }
 
-  await prepareCatalog();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
   if (!user) redirect("/login");
 
   // The plan's column in its own select, like the project page: a database
@@ -88,7 +84,8 @@ export default async function SitePlanPage({
     // The org's grid, as the viewer and the estimate read it; RLS keeps it
     // to the org.
     supabase.from("plant_prices").select("plant_key, size, price"),
-    getMembership(supabase, user.id),
+    getOrgRole(supabase, user.id),
+    prepareCatalog(),
   ]);
   const base = baseRes.data;
   if (baseRes.error || !base) notFound();

@@ -161,3 +161,10 @@ assert.deepEqual(contacts, ["landing", "step", "step"]);
 jumping.stop();
 for (let i = 0; i < 60; i++) assert.equal(jumping.step(1 / 60), undefined);
 console.log("PASS jump arc, single landing, silent airtime and stride contacts");
+
+const { wheelZoom } = await load.import("../src/lib/viewer/wheel.ts");
+assert.equal(wheelZoom({ deltaMode: 1, deltaY: 3 }), wheelZoom({ deltaMode: 0, deltaY: 96 }));
+assert.equal(wheelZoom({ deltaMode: 2, deltaY: -1 }), -0.15);
+assert.equal(wheelZoom({ deltaMode: 0, deltaY: 1200 }), 0.18);
+assert.equal(wheelZoom({ deltaMode: 0, deltaY: -2 }, 0.01), -0.02);
+console.log("PASS wheel lines, pages, accelerated scrolling and trackpad zoom");

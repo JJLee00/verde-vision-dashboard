@@ -1,8 +1,8 @@
 import { prepareCatalog } from "@/lib/design-catalog";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getMembership, getOrgMembers } from "@/lib/org";
+import { dashboardSession } from "@/lib/supabase/server";
+import { getOrgRole, getOrgMembers } from "@/lib/org";
 import { DeleteProject } from "./delete-project";
 import { buildScene, buildRail, type RailRow } from "@/lib/viewer/scene";
 import type { ProjectFileJSON } from "@/lib/viewer/types";
@@ -160,11 +160,7 @@ function designOf(projectJson: ProjectFileJSON | null, plan: SitePlan | null, na
 }
 
 async function loadPageData(id: string): Promise<PageData | null> {
-  await prepareCatalog();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
   if (!user) redirect("/login");
 
   // The base row, the migration-gated column sets, the price sheet, and
@@ -225,7 +221,8 @@ async function loadPageData(id: string): Promise<PageData | null> {
       .eq("id", id)
       .single(),
     supabase.from("plant_prices").select("plant_key, size, price"),
-    getMembership(supabase, user.id),
+    getOrgRole(supabase, user.id),
+    prepareCatalog(),
   ]);
 
   const base = baseRes.data;

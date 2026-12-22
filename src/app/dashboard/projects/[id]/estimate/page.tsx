@@ -1,7 +1,7 @@
 import { prepareCatalog } from "@/lib/design-catalog";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getMembership } from "@/lib/org";
+import { dashboardSession } from "@/lib/supabase/server";
+import { getOrgRole } from "@/lib/org";
 import {
   ESTIMATE_ITEM_COLUMNS,
   ESTIMATE_ITEM_COLUMNS_PRE_023,
@@ -81,11 +81,7 @@ function buildFixtureData(): PageData {
 }
 
 async function loadPageData(id: string): Promise<PageData | null> {
-  await prepareCatalog();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
   if (!user) redirect("/login");
 
   const [baseRes, designRes, planRes, membership] = await Promise.all([
@@ -95,7 +91,8 @@ async function loadPageData(id: string): Promise<PageData | null> {
     // And migration-020's: the site plan, which holds a design drawn at the
     // desk until the walk carries it into the yard.
     supabase.from("projects").select("blueprint_payload").eq("id", id).maybeSingle(),
-    getMembership(supabase, user.id),
+    getOrgRole(supabase, user.id),
+    prepareCatalog(),
   ]);
 
   const base = baseRes.data;

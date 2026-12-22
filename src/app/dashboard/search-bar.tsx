@@ -1,15 +1,23 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useRef, useTransition } from "react";
 
 export function SearchBar() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  function handleChange(value: string) {
-    const params = new URLSearchParams(searchParams);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function handleChange(value: string, immediate = false) {
+    window.clearTimeout(timer.current);
+    if (value && !immediate) {
+      timer.current = window.setTimeout(() => handleChange(value, true), 250);
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
     if (value) {
       params.set("q", value);
     } else {
@@ -41,6 +49,9 @@ export function SearchBar() {
         type="search"
         defaultValue={searchParams.get("q") ?? ""}
         onChange={(e) => handleChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) handleChange(e.currentTarget.value, true);
+        }}
         placeholder="Search projects…"
         aria-label="Search projects"
         className="w-full rounded-lg border border-edge bg-card py-2.5 pl-10 pr-3.5 text-sm text-body placeholder:text-faint outline-none transition focus:border-accent focus:ring-2 focus:ring-accent-soft"

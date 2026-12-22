@@ -44,9 +44,11 @@ export function RowPriceTable({ heading, columns, rows, initial }: Props) {
   const [washKey, setWashKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function commit(plantKey: string, size: string) {
+  async function commit(plantKey: string, size: string, input: HTMLInputElement) {
     const key = priceCell(plantKey, size);
-    const value = (draft[key] ?? "").trim();
+    // Let the field handle keystrokes without rebuilding the entire grid.
+    const value = input.value.trim();
+    if (value !== (draft[key] ?? "")) setDraft((prev) => ({ ...prev, [key]: value }));
     if (value === (saved[key] ?? "")) return;
     setError(null);
 
@@ -60,7 +62,6 @@ export function RowPriceTable({ heading, columns, rows, initial }: Props) {
           .eq("size", size);
         if (deleteError) throw new Error(deleteError.message);
         setSaved((prev) => ({ ...prev, [key]: "" }));
-        setDraft((prev) => ({ ...prev, [key]: "" }));
       } else {
         const price = Number(value);
         if (Number.isNaN(price) || price < 0) {
@@ -75,7 +76,9 @@ export function RowPriceTable({ heading, columns, rows, initial }: Props) {
           );
         if (upsertError) throw new Error(upsertError.message);
         setSaved((prev) => ({ ...prev, [key]: price.toFixed(2) }));
-        setDraft((prev) => ({ ...prev, [key]: price.toFixed(2) }));
+        const formatted = price.toFixed(2);
+        if (input.value === value && document.activeElement !== input) input.value = formatted;
+        setDraft((prev) => prev[key] === value ? { ...prev, [key]: formatted } : prev);
       }
       setWashKey(key);
       setTimeout(() => setWashKey((k) => (k === key ? null : k)), 1000);
@@ -115,11 +118,8 @@ export function RowPriceTable({ heading, columns, rows, initial }: Props) {
                           type="number"
                           min="0"
                           step="0.01"
-                          value={draft[key] ?? ""}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, [key]: e.target.value }))
-                          }
-                          onBlur={() => commit(row.key, size)}
+                          defaultValue={draft[key] ?? ""}
+                          onBlur={(e) => commit(row.key, size, e.currentTarget)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") e.currentTarget.blur();
                           }}

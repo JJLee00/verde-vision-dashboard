@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
@@ -25,3 +26,10 @@ export async function createClient() {
     }
   );
 }
+
+// Shared by the layout and page only for this server render.
+export const dashboardSession = cache(async () => {
+  const supabase = await createClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  return { supabase, user, error };
+});

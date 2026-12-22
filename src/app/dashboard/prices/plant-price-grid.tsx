@@ -62,9 +62,11 @@ export function PlantPriceGrid({ plants, sizes, initial }: Props) {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [plants, filter, query]);
 
-  async function commit(plantKey: string, size: string) {
+  async function commit(plantKey: string, size: string, input: HTMLInputElement) {
     const key = cellKey(plantKey, size);
-    const value = (draft[key] ?? "").trim();
+    // Let the field handle keystrokes without rebuilding the entire grid.
+    const value = input.value.trim();
+    if (value !== (draft[key] ?? "")) setDraft((prev) => ({ ...prev, [key]: value }));
     if (value === (saved[key] ?? "")) return;
     setError(null);
 
@@ -82,7 +84,6 @@ export function PlantPriceGrid({ plants, sizes, initial }: Props) {
           delete next[key];
           return next;
         });
-        setDraft((prev) => ({ ...prev, [key]: "" }));
       } else {
         const price = Number(value);
         if (Number.isNaN(price) || price < 0) {
@@ -97,7 +98,9 @@ export function PlantPriceGrid({ plants, sizes, initial }: Props) {
           );
         if (upsertError) throw new Error(upsertError.message);
         setSaved((prev) => ({ ...prev, [key]: price.toFixed(2) }));
-        setDraft((prev) => ({ ...prev, [key]: price.toFixed(2) }));
+        const formatted = price.toFixed(2);
+        if (input.value === value && document.activeElement !== input) input.value = formatted;
+        setDraft((prev) => prev[key] === value ? { ...prev, [key]: formatted } : prev);
       }
       setFlashKey(key);
       setTimeout(() => setFlashKey((k) => (k === key ? null : k)), 1600);
@@ -187,14 +190,8 @@ export function PlantPriceGrid({ plants, sizes, initial }: Props) {
                           type="number"
                           min="0"
                           step="0.01"
-                          value={draft[key] ?? ""}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              [key]: e.target.value,
-                            }))
-                          }
-                          onBlur={() => commit(plant.key, size)}
+                          defaultValue={draft[key] ?? ""}
+                          onBlur={(e) => commit(plant.key, size, e.currentTarget)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") e.currentTarget.blur();
                           }}

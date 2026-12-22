@@ -1,15 +1,11 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { dashboardSession } from "@/lib/supabase/server";
 import { splitCatalog, aggregateUsage, coverage } from "@/lib/price-stats";
 import { PricesScreen } from "../prices/prices-screen";
 import { loadPricesData } from "../prices/load-data";
 
 export default async function FurniturePricesPage() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await dashboardSession();
 
   if (!user) {
     redirect("/login");
